@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.12-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.11...v3.0.12-beta.1) (2026-12-10)
+
+### Bug Fixes
+
+* **deps:** bump the production-dependencies group across 1 directory with 3 updates ([d57be3c](https://github.com/BitWise-0x/homebridge-smartrent/commit/d57be3cee2649764afc3ab9a0d4ef8f91b6a45e5))
+
 ## [3.0.11](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.10...v3.0.11) (2026-11-24)
 
 ### Bug Fixes
