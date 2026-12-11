@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.14](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.13...v3.0.14) (2026-12-11)
+
+### Bug Fixes
+
+* **logging:** log devices as one-line summaries instead of raw JSON ([ea19141](https://github.com/BitWise-0x/homebridge-smartrent/commit/ea1914141897d4cd51d2d6602937cb62076c439c))
+
 ## [3.0.14-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.13...v3.0.14-beta.1) (2026-12-11)
 
 ### Bug Fixes
