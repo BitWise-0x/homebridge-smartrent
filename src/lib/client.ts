@@ -377,6 +377,7 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
   private _reconnecting = false;
   private _reconnectAttempts = 0;
   private _subscribeRetries: Record<number, number> = {};
+  private _rejoins: Record<number, number> = {};
   // Devices joined on each socket; a second join makes the server close the
   // first channel.
   private _joined = new WeakMap<WebSocket, Set<number>>();
@@ -512,6 +513,9 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
         return;
       }
       if (kind?.includes('attribute_state') && device) {
+        // State arriving shows the channel holds, so later closes retry from
+        // the shortest delay again.
+        delete this._rejoins[Number(device)];
         const handler = this.event[device] as
           (((event: WSEvent) => void) & { size?: number }) | undefined;
         if (typeof handler === 'function') {
@@ -530,8 +534,15 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
         channelEnded
       ) {
         const socket = message.target as WebSocket | undefined;
-        if (socket) {
-          this._joined.get(socket)?.delete(Number(device));
+        const wasJoined =
+          socket && this._joined.get(socket)?.delete(Number(device));
+        // A refused join waits for rediscovery instead of retrying here.
+        if (
+          wasJoined &&
+          kind !== 'phx_reply' &&
+          socket.readyState === WebSocket.OPEN
+        ) {
+          this._scheduleRejoin(Number(device));
         }
       }
       const failed = kind === 'phx_error' || kind === 'phx_reply';
@@ -544,6 +555,17 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
     } catch (error) {
       this.log.error('Failed to process WebSocket message:', error);
     }
+  }
+
+  private _scheduleRejoin(deviceId: number) {
+    const attempt = (this._rejoins[deviceId] ?? 0) + 1;
+    this._rejoins[deviceId] = attempt;
+    // Past the limit, the next rediscovery joins the device again.
+    if (attempt > 5) {
+      return;
+    }
+    const delay = Math.min(5000 * Math.pow(2, attempt - 1), 60000);
+    setTimeout(() => this.subscribeDevice(deviceId), delay);
   }
 
   private _scheduleReconnect() {

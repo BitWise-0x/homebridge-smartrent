@@ -454,6 +454,79 @@ describe('SmartRentWebsocketClient', () => {
       expect(joins()).toBe(2);
     });
 
+    it('rejoins a device the server closed, not one it refused', async () => {
+      vi.useFakeTimers();
+      try {
+        const wsClient = new SmartRentWebsocketClient(platform);
+        const internals = wsClient as unknown as {
+          wsClient: Promise<unknown>;
+          _handleWsMessage: (msg: { data: string; target?: unknown }) => void;
+        };
+        const mockWs = { readyState: 1, send: vi.fn() };
+        internals.wsClient = Promise.resolve(mockWs);
+        const joins = () =>
+          mockWs.send.mock.calls.filter(c => String(c[0]).includes('phx_join'))
+            .length;
+
+        await wsClient.subscribeDevice(123);
+        internals._handleWsMessage({
+          data: JSON.stringify([null, null, 'devices:123', 'phx_close', {}]),
+          target: mockWs,
+        });
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(joins()).toBe(2);
+
+        internals._handleWsMessage({
+          data: JSON.stringify([
+            null,
+            null,
+            'devices:123',
+            'phx_reply',
+            { status: 'error', response: {} },
+          ]),
+          target: mockWs,
+        });
+        await vi.advanceTimersByTimeAsync(120000);
+        expect(joins()).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('stops rejoining a device the server keeps closing', async () => {
+      vi.useFakeTimers();
+      try {
+        const wsClient = new SmartRentWebsocketClient(platform);
+        const internals = wsClient as unknown as {
+          wsClient: Promise<unknown>;
+          _handleWsMessage: (msg: { data: string; target?: unknown }) => void;
+        };
+        const mockWs = { readyState: 1, send: vi.fn() };
+        internals.wsClient = Promise.resolve(mockWs);
+        const frame = (kind: string, payload: object) =>
+          internals._handleWsMessage({
+            data: JSON.stringify([null, null, 'devices:123', kind, payload]),
+            target: mockWs,
+          });
+
+        await wsClient.subscribeDevice(123);
+        for (let i = 0; i < 10; i++) {
+          frame('phx_reply', { status: 'ok', response: {} });
+          frame('phx_close', {});
+          await vi.advanceTimersByTimeAsync(60000);
+        }
+        expect(mockWs.send).toHaveBeenCalledTimes(6);
+
+        await wsClient.subscribeDevice(123);
+        frame('attribute_state', { name: 'locked' });
+        frame('phx_close', {});
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(mockWs.send).toHaveBeenCalledTimes(8);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('keeps the join when a closed socket reports the channel ended', async () => {
       const wsClient = new SmartRentWebsocketClient(platform);
       const internals = wsClient as unknown as {
