@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.12-beta.2](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.12-beta.1...v3.0.12-beta.2) (2026-12-11)
+
+### Bug Fixes
+
+* **log:** drop the duplicate event line and log the device list on one line ([c888af1](https://github.com/BitWise-0x/homebridge-smartrent/commit/c888af1f20b1e01267bd3986ad89793f1aa66c40))
+
 ## [3.0.12-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.11...v3.0.12-beta.1) (2026-12-10)
 
 ### Bug Fixes
