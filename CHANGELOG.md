@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.13-beta.2](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.13-beta.1...v3.0.13-beta.2) (2026-12-11)
+
+### Bug Fixes
+
+* **websocket:** rejoin a device the server closed ([3e59e09](https://github.com/BitWise-0x/homebridge-smartrent/commit/3e59e09c1723bdd9b1dedb7e98337397f9f6af59))
+
 ## [3.0.13-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.12...v3.0.13-beta.1) (2026-12-11)
 
 ### Bug Fixes
