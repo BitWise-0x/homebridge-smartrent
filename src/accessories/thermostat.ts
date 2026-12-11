@@ -240,7 +240,7 @@ export class ThermostatAccessory {
 
   private handleDeviceStateChanged(event: WSEvent) {
     this.platform.log.debug(
-      `Device ${this.state.deviceId} state changed: ${JSON.stringify(event)}`
+      `Device ${this.state.deviceId} state changed: ${event.name}=${event.last_read_state}`
     );
     switch (event.name) {
       case 'fan_mode':

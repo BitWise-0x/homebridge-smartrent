@@ -94,7 +94,7 @@ export class SwitchMultilevelAccessory {
    */
   async handleDeviceStateChanged(event: WSEvent) {
     this.platform.log.debug(
-      `Device ${this.state.deviceId} state changed: ${JSON.stringify(event)}`
+      `Device ${this.state.deviceId} state changed: ${event.name}=${event.last_read_state}`
     );
 
     if (event.name === 'level') {

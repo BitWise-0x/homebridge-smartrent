@@ -6,6 +6,7 @@ import {
   DeviceAttribute,
   DeviceDataUnion,
 } from '../devices/index.js';
+import { formatAttributes, formatDevice } from './utils.js';
 
 // Network-level error codes that indicate the request never reached the
 // server (or the response never came back). Safe to retry writes on these.
@@ -127,7 +128,9 @@ export class SmartRentApi {
     const devices = await this.client.get<Array<DeviceDataUnion>>(
       `/hubs/${hubId}/devices`
     );
-    this.platform.log.debug(`Devices found: ${JSON.stringify(devices)}`);
+    for (const device of devices) {
+      this.platform.log.debug(`Device found: ${formatDevice(device)}`);
+    }
 
     if (devices.length) {
       this.platform.log.info(`Found ${devices.length} devices`);
@@ -155,7 +158,9 @@ export class SmartRentApi {
     const device = await this.client.get<Device>(
       `/hubs/${hubId}/devices/${deviceId}`
     );
-    this.platform.log.debug(`Device ${deviceId}: ${JSON.stringify(device)}`);
+    this.platform.log.debug(
+      `Device ${deviceId}: ${formatAttributes(device.attributes)}`
+    );
     return device.attributes;
   }
 
@@ -166,7 +171,9 @@ export class SmartRentApi {
     const device = await this.client.get<Device>(
       `/hubs/${hubId}/devices/${deviceId}`
     );
-    this.platform.log.debug(`Device ${deviceId}: ${JSON.stringify(device)}`);
+    this.platform.log.debug(
+      `Device ${deviceId}: ${formatAttributes(device.attributes)}`
+    );
     return device;
   }
 

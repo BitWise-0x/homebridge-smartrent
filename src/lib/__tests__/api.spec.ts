@@ -68,6 +68,13 @@ describe('SmartRentApi', () => {
     it('calls GET /units, selects unit by unitName config, extracts hub_id', async () => {
       platform.config.unitName = 'Unit B';
       const api = new SmartRentApi(platform);
+      const lock = {
+        id: 100,
+        name: 'Lock',
+        type: 'entry_control',
+        online: true,
+        attributes: [{ name: 'locked', state: 'true' }],
+      };
 
       vi.spyOn(api.client, 'get')
         .mockResolvedValueOnce({
@@ -76,7 +83,7 @@ describe('SmartRentApi', () => {
             { marketing_name: 'Unit B', hub_id: 2 },
           ],
         })
-        .mockResolvedValueOnce([{ id: 100, name: 'Lock' }]);
+        .mockResolvedValueOnce([lock]);
 
       vi.spyOn(api.websocket, 'subscribeDevice').mockResolvedValue(undefined);
 
@@ -84,9 +91,9 @@ describe('SmartRentApi', () => {
 
       expect(api.client.get).toHaveBeenCalledWith('/units');
       expect(api.client.get).toHaveBeenCalledWith('/hubs/2/devices');
-      expect(devices).toEqual([{ id: 100, name: 'Lock' }]);
+      expect(devices).toEqual([lock]);
       expect(vi.mocked(platform.log.debug).mock.calls).toEqual([
-        ['Devices found: [{"id":100,"name":"Lock"}]'],
+        ['Device found: Lock (100, entry_control): locked=true'],
       ]);
     });
 
@@ -102,8 +109,8 @@ describe('SmartRentApi', () => {
           records: [{ marketing_name: 'U', hub_id: 5 }],
         })
         .mockResolvedValueOnce([
-          { id: 100, name: 'Keep' },
-          { id: 101, name: 'Excluded' },
+          { id: 100, name: 'Keep', attributes: [] },
+          { id: 101, name: 'Excluded', attributes: [] },
         ]);
       const subscribe = vi
         .spyOn(api.websocket, 'subscribeDevice')
@@ -126,7 +133,9 @@ describe('SmartRentApi', () => {
             { marketing_name: 'Second', hub_id: 20 },
           ],
         })
-        .mockResolvedValueOnce([{ id: 200, name: 'Thermostat' }]);
+        .mockResolvedValueOnce([
+          { id: 200, name: 'Thermostat', attributes: [] },
+        ]);
 
       vi.spyOn(api.websocket, 'subscribeDevice').mockResolvedValue(undefined);
 
@@ -256,8 +265,8 @@ describe('SmartRentApi', () => {
       const lines = vi.mocked(platform.log.debug).mock.calls;
       expect(lines.every(c => c.length === 1)).toBe(true);
       expect(lines.map(c => c[0])).toEqual([
-        'Device 2: {"id":2,"attributes":[{"name":"locked","state":"true"}]}',
-        'Device 2: {"id":2,"attributes":[{"name":"locked","state":"true"}]}',
+        'Device 2: locked=true',
+        'Device 2: locked=true',
       ]);
     });
   });
