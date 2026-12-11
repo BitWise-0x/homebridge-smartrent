@@ -430,6 +430,106 @@ describe('SmartRentWebsocketClient', () => {
       );
     });
 
+    it('joins a device once per connection, again after the server closes it', async () => {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      const internals = wsClient as unknown as {
+        wsClient: Promise<unknown>;
+        _handleWsMessage: (msg: { data: string; target?: unknown }) => void;
+      };
+      const mockWs = { readyState: 1, send: vi.fn() };
+      internals.wsClient = Promise.resolve(mockWs);
+      const joins = () =>
+        mockWs.send.mock.calls.filter(c => String(c[0]).includes('phx_join'))
+          .length;
+
+      await wsClient.subscribeDevice(123);
+      await wsClient.subscribeDevice(123);
+      expect(joins()).toBe(1);
+
+      internals._handleWsMessage({
+        data: JSON.stringify([null, null, 'devices:123', 'phx_close', {}]),
+        target: mockWs,
+      });
+      await wsClient.subscribeDevice(123);
+      expect(joins()).toBe(2);
+    });
+
+    it('keeps the join when a closed socket reports the channel ended', async () => {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      const internals = wsClient as unknown as {
+        wsClient: Promise<unknown>;
+        _handleWsMessage: (msg: { data: string; target?: unknown }) => void;
+      };
+      const mockWs = { readyState: 1, send: vi.fn() };
+      internals.wsClient = Promise.resolve(mockWs);
+
+      await wsClient.subscribeDevice(123);
+      internals._handleWsMessage({
+        data: JSON.stringify([null, null, 'devices:123', 'phx_close', {}]),
+        target: { readyState: 3 },
+      });
+      await wsClient.subscribeDevice(123);
+      expect(mockWs.send).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a message that is not a channel frame', () => {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      const handle = (
+        wsClient as unknown as {
+          _handleWsMessage: (msg: { data: string }) => void;
+        }
+      )._handleWsMessage.bind(wsClient);
+      for (const data of ['null', '[1]', '{"a":1}']) {
+        expect(() => handle({ data })).not.toThrow();
+      }
+      expect(platform.log.error).not.toHaveBeenCalled();
+    });
+
+    it('joins once when rediscovery and a reconnect subscribe at the same time', async () => {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      const internals = wsClient as unknown as {
+        wsClient: Promise<unknown>;
+        _handleWsOpen: (ws: unknown) => void;
+        _stopHeartbeat: () => void;
+      };
+      const ws = { readyState: 1, send: vi.fn() };
+      let open: (value: unknown) => void = () => {};
+      internals.wsClient = new Promise(resolve => (open = resolve));
+
+      const rediscovery = wsClient.subscribeDevice(1);
+      internals._handleWsOpen(ws);
+      open(ws);
+      await rediscovery;
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(
+        ws.send.mock.calls.filter(c => String(c[0]).includes('phx_join'))
+      ).toHaveLength(1);
+      internals._stopHeartbeat();
+    });
+
+    it('joins every device again on a new connection', async () => {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      const internals = wsClient as unknown as {
+        wsClient: Promise<unknown>;
+        _handleWsOpen: (ws: unknown) => void;
+        _stopHeartbeat: () => void;
+      };
+      const first = { readyState: 1, send: vi.fn() };
+      internals.wsClient = Promise.resolve(first);
+      await wsClient.subscribeDevice(123);
+
+      const second = { readyState: 1, send: vi.fn() };
+      internals.wsClient = Promise.resolve(second);
+      internals._handleWsOpen(second);
+      await vi.waitFor(() =>
+        expect(second.send).toHaveBeenCalledWith(
+          JSON.stringify([null, null, 'devices:123', 'phx_join', {}])
+        )
+      );
+      internals._stopHeartbeat();
+    });
+
     it('retries on failure up to 5 times then gives up', async () => {
       vi.useFakeTimers();
       const wsClient = new SmartRentWebsocketClient(platform);
@@ -494,6 +594,75 @@ describe('SmartRentWebsocketClient', () => {
       expect(String(vi.mocked(platform.log.debug).mock.calls)).not.toContain(
         '[object Object]'
       );
+    });
+
+    it('logs only messages nothing else reports', () => {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      (
+        wsClient as unknown as { _emitize: (o: unknown, k: string) => void }
+      )._emitize(wsClient.event, '456');
+      (wsClient.event as unknown as Record<string, unknown>)['456'] = vi.fn();
+      const handle = (payload: unknown[]) =>
+        (
+          wsClient as unknown as {
+            _handleWsMessage: (msg: { data: string }) => void;
+          }
+        )._handleWsMessage({ data: JSON.stringify(payload) });
+
+      handle([
+        null,
+        null,
+        'phoenix',
+        'phx_reply',
+        { status: 'ok', response: {} },
+      ]);
+      handle([
+        null,
+        null,
+        'devices:456',
+        'phx_reply',
+        { status: 'ok', response: {} },
+      ]);
+      handle([
+        null,
+        null,
+        'devices:456',
+        'attribute_state',
+        { name: 'locked' },
+      ]);
+      expect(platform.log.debug).not.toHaveBeenCalled();
+
+      handle([null, null, 'devices:456', 'phx_close', {}]);
+      expect(platform.log.debug).toHaveBeenCalledTimes(1);
+      handle([
+        null,
+        null,
+        'devices:456',
+        'phx_reply',
+        { status: 'error', response: {} },
+      ]);
+      expect(platform.log.warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('still logs state for a device no accessory handles', () => {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      (
+        wsClient as unknown as { _emitize: (o: unknown, k: string) => void }
+      )._emitize(wsClient.event, '789');
+      (
+        wsClient as unknown as {
+          _handleWsMessage: (msg: { data: string }) => void;
+        }
+      )._handleWsMessage({
+        data: JSON.stringify([
+          null,
+          null,
+          'devices:789',
+          'attribute_state',
+          { name: 'leak' },
+        ]),
+      });
+      expect(platform.log.debug).toHaveBeenCalledTimes(1);
     });
 
     it('filters non-attribute_state messages', () => {

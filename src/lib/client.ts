@@ -377,6 +377,9 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
   private _reconnecting = false;
   private _reconnectAttempts = 0;
   private _subscribeRetries: Record<number, number> = {};
+  // Devices joined on each socket; a second join makes the server close the
+  // first channel.
+  private _joined = new WeakMap<WebSocket, Set<number>>();
   private _heartbeatInterval: NodeJS.Timeout | null = null;
 
   constructor(readonly platform: SmartRentPlatform) {
@@ -407,6 +410,9 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
           _subscriptions.forEach(f => f(...args));
         };
 
+        Object.defineProperty(emit, 'size', {
+          get: () => _subscriptions.size,
+        });
         Object.defineProperty(emit, 'off', {
           set(func) {
             _subscriptions.delete(func);
@@ -477,7 +483,6 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
     this._heartbeatInterval = setInterval(() => {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify([null, null, 'phoenix', 'heartbeat', {}]));
-        this.log.debug('WebSocket heartbeat sent');
       }
     }, 30000);
   }
@@ -491,13 +496,50 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
 
   private _handleWsMessage(message: WebSocket.MessageEvent) {
     try {
-      this.log.debug(`WebSocket message received: Data: ${message.data}`);
-      const data: WSPayload = JSON.parse(String(message.data));
-      if (data[3]?.includes('attribute_state')) {
-        const device = data[2]?.split(':')[1];
-        if (device && typeof this.event[device] === 'function') {
-          this.event[device](data[4]);
+      const data: unknown = JSON.parse(String(message.data));
+      if (!Array.isArray(data)) {
+        this.log.debug(`WebSocket message received: Data: ${message.data}`);
+        return;
+      }
+      const [, , topic, kind, payload] = data as WSPayload;
+      const device = topic?.split(':')[1];
+      // Heartbeat and join acknowledgements, and state the device handler
+      // logs itself, are left out.
+      if (
+        kind === 'phx_reply' &&
+        (payload as { status?: string })?.status === 'ok'
+      ) {
+        return;
+      }
+      if (kind?.includes('attribute_state') && device) {
+        const handler = this.event[device] as
+          (((event: WSEvent) => void) & { size?: number }) | undefined;
+        if (typeof handler === 'function') {
+          handler(payload);
+          if (handler.size) {
+            return;
+          }
         }
+      }
+      const channelEnded = ['phx_close', 'phx_error', 'phx_reply'].includes(
+        kind
+      );
+      if (
+        typeof topic === 'string' &&
+        topic.startsWith('devices:') &&
+        channelEnded
+      ) {
+        const socket = message.target as WebSocket | undefined;
+        if (socket) {
+          this._joined.get(socket)?.delete(Number(device));
+        }
+      }
+      const failed = kind === 'phx_error' || kind === 'phx_reply';
+      const line = `WebSocket message received: Data: ${message.data}`;
+      if (failed) {
+        this.log.warn(line);
+      } else {
+        this.log.debug(line);
       }
     } catch (error) {
       this.log.error('Failed to process WebSocket message:', error);
@@ -548,11 +590,11 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
    * @param deviceId Device ID
    */
   public async subscribeDevice(deviceId: number) {
-    this.log.debug(`Subscribing to device: ${deviceId}`);
     if (!this.devices.includes(deviceId)) {
       this.devices.push(deviceId);
       this._emitize(this.event, `${deviceId}`);
     }
+    let joined: Set<number> | undefined;
     try {
       const wsClient = await this.wsClient;
       if (!wsClient) {
@@ -564,6 +606,14 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
       if (wsClient.readyState !== WebSocket.OPEN) {
         throw new Error('WebSocket not ready');
       }
+      joined = this._joined.get(wsClient) ?? new Set<number>();
+      this._joined.set(wsClient, joined);
+      if (joined.has(deviceId)) {
+        return;
+      }
+      // Marked before the send so a concurrent call for the same device
+      // does not join it twice.
+      joined.add(deviceId);
       wsClient.send(
         JSON.stringify(<WSPayload>[
           null,
@@ -576,6 +626,7 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
       this._subscribeRetries[deviceId] = 0;
       this.log.debug(`Subscribed to device: ${deviceId}`);
     } catch (err) {
+      joined?.delete(deviceId);
       const attempt = (this._subscribeRetries[deviceId] ?? 0) + 1;
       this._subscribeRetries[deviceId] = attempt;
       const MAX_RETRIES = 5;

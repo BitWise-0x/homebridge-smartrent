@@ -506,9 +506,6 @@ export class ThermostatAccessory {
 
     // Convert F to C and round to 1 decimal
     const celsius = Math.round((((temp - 32) * 5) / 9) * 10) / 10;
-    this.platform.log.debug(
-      `toTemperatureCharacteristic ${temp}°F => ${celsius}°C`
-    );
 
     return Math.max(10, Math.min(38, celsius));
   }

@@ -85,9 +85,9 @@ describe('SmartRentApi', () => {
       expect(api.client.get).toHaveBeenCalledWith('/units');
       expect(api.client.get).toHaveBeenCalledWith('/hubs/2/devices');
       expect(devices).toEqual([{ id: 100, name: 'Lock' }]);
-      expect(platform.log.debug).toHaveBeenCalledWith(
-        'Devices found: [{"id":100,"name":"Lock"}]'
-      );
+      expect(vi.mocked(platform.log.debug).mock.calls).toEqual([
+        ['Devices found: [{"id":100,"name":"Lock"}]'],
+      ]);
     });
 
     // Subscribing an excluded device wastes a websocket channel and re-joins
@@ -241,6 +241,24 @@ describe('SmartRentApi', () => {
       const result = await api.getState('1', '2');
 
       expect(result).toEqual([{ name: 'locked', state: 'true' }]);
+    });
+
+    it('logs the device on one line', async () => {
+      const api = new SmartRentApi(platform);
+      vi.spyOn(api.client, 'get').mockResolvedValue({
+        id: 2,
+        attributes: [{ name: 'locked', state: 'true' }],
+      });
+
+      await api.getState('1', '2');
+      await api.getData('1', '2');
+
+      const lines = vi.mocked(platform.log.debug).mock.calls;
+      expect(lines.every(c => c.length === 1)).toBe(true);
+      expect(lines.map(c => c[0])).toEqual([
+        'Device 2: {"id":2,"attributes":[{"name":"locked","state":"true"}]}',
+        'Device 2: {"id":2,"attributes":[{"name":"locked","state":"true"}]}',
+      ]);
     });
   });
 
