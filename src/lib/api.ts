@@ -142,7 +142,6 @@ export class SmartRentApi {
       if (excludeIds.has(device.id)) {
         continue;
       }
-      this.platform.log.debug('device: ', device);
       await this.websocket.subscribeDevice(device.id);
     }
 
@@ -156,7 +155,7 @@ export class SmartRentApi {
     const device = await this.client.get<Device>(
       `/hubs/${hubId}/devices/${deviceId}`
     );
-    this.platform.log.debug('device: ', device);
+    this.platform.log.debug(`Device ${deviceId}: ${JSON.stringify(device)}`);
     return device.attributes;
   }
 
@@ -167,7 +166,7 @@ export class SmartRentApi {
     const device = await this.client.get<Device>(
       `/hubs/${hubId}/devices/${deviceId}`
     );
-    this.platform.log.debug('getData: ', device);
+    this.platform.log.debug(`Device ${deviceId}: ${JSON.stringify(device)}`);
     return device;
   }
 

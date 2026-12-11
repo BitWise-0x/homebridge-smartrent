@@ -94,8 +94,7 @@ export class SwitchMultilevelAccessory {
    */
   async handleDeviceStateChanged(event: WSEvent) {
     this.platform.log.debug(
-      'Received websocket Switch Multilevel event:',
-      event
+      `Device ${this.state.deviceId} state changed: ${JSON.stringify(event)}`
     );
 
     if (event.name === 'level') {

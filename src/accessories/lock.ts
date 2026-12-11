@@ -293,7 +293,9 @@ export class LockAccessory {
    * Handle lock websocket events
    */
   async handleLockEvent(event: WSEvent) {
-    this.platform.log.debug('Received event on Lock: ', event);
+    this.platform.log.debug(
+      `Device ${this.state.deviceId} state changed: ${JSON.stringify(event)}`
+    );
 
     if (event.name === 'notifications') {
       this.handleNotificationEvent(event);

@@ -72,6 +72,7 @@ export class SmartRentAuthClient {
   public isTfaSession = false;
   private session?: Session;
   private _sessionPromise: Promise<Session | undefined> | null = null;
+  private _sessionStarted = false;
   private _wsTokenPromise: Promise<string | undefined> | null = null;
   private readonly storagePath: string = '~/.homebridge';
   private readonly pluginPath: string = '~/.homebridge/smartrent';
@@ -178,7 +179,9 @@ export class SmartRentAuthClient {
         this.log.warn(
           'Session file is invalid or corrupted. Resetting session and starting new authentication.'
         );
-        this.log.debug('Session file parse error:', err);
+        this.log.debug(
+          `Session file parse error: ${(err as Error)?.message ?? String(err)}`
+        );
         await fsPromises.unlink(this.sessionPath);
         this.session = undefined;
         return;
@@ -206,7 +209,13 @@ export class SmartRentAuthClient {
       expires: SmartRentAuthClient._getExpireDate(exp - 60), // refresh 60 seconds before expiration
     };
 
-    this.log.info(`${refreshed ? 'Refreshed' : 'Started'} SmartRent session`);
+    // The access token lasts minutes, so renewals are routine.
+    if (this._sessionStarted) {
+      this.log.debug('Renewed SmartRent session');
+    } else {
+      this.log.info(`${refreshed ? 'Refreshed' : 'Started'} SmartRent session`);
+      this._sessionStarted = true;
+    }
     const sessionStr = JSON.stringify(this.session, null, 2);
     await fsPromises.writeFile(this.sessionPath, sessionStr);
     this.log.debug('Saved session to', this.sessionPath);
@@ -263,7 +272,6 @@ export class SmartRentAuthClient {
       return this._storeSession(sessionData);
     }
 
-    this.log.debug('Session data:', sessionData);
     // If 2FA is enabled, start a 2FA session
     if (SmartRentAuthClient._isTfaSession(sessionData)) {
       this.log.debug('2FA enabled');
@@ -344,7 +352,10 @@ export class SmartRentAuthClient {
         this.log.error(`Failed to ${action}`);
       }
     } else {
-      this.log.error(`Unknown error while attempting to ${action}`, error);
+      // The raw error carries the request, with the password or token in it.
+      this.log.error(
+        `Unknown error while attempting to ${action}: ${(error as Error)?.message ?? String(error)}`
+      );
     }
   }
 
@@ -368,7 +379,9 @@ export class SmartRentAuthClient {
       await this._storeWebSocketToken(token);
       return token;
     } catch (error) {
-      this.log.warn('Failed to fetch WebSocket token:', error);
+      this.log.warn(
+        `Failed to fetch WebSocket token: ${(error as Error)?.message ?? String(error)}`
+      );
       return;
     }
   }
