@@ -127,7 +127,7 @@ export class SmartRentApi {
     const devices = await this.client.get<Array<DeviceDataUnion>>(
       `/hubs/${hubId}/devices`
     );
-    this.platform.log.debug('Devices found: ', devices);
+    this.platform.log.debug(`Devices found: ${JSON.stringify(devices)}`);
 
     if (devices.length) {
       this.platform.log.info(`Found ${devices.length} devices`);

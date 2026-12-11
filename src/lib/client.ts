@@ -496,7 +496,6 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
       if (data[3]?.includes('attribute_state')) {
         const device = data[2]?.split(':')[1];
         if (device && typeof this.event[device] === 'function') {
-          this.log.debug(String(data[4]));
           this.event[device](data[4]);
         }
       }

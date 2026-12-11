@@ -85,6 +85,9 @@ describe('SmartRentApi', () => {
       expect(api.client.get).toHaveBeenCalledWith('/units');
       expect(api.client.get).toHaveBeenCalledWith('/hubs/2/devices');
       expect(devices).toEqual([{ id: 100, name: 'Lock' }]);
+      expect(platform.log.debug).toHaveBeenCalledWith(
+        'Devices found: [{"id":100,"name":"Lock"}]'
+      );
     });
 
     // Subscribing an excluded device wastes a websocket channel and re-joins
