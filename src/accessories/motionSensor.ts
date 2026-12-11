@@ -70,7 +70,7 @@ export class MotionSensorAccessory {
   handleDeviceStateChanged(event: WSEvent) {
     const deviceName = this.accessory.context.device.name;
     this.platform.log.debug(
-      `Device "${deviceName}" (${this.state.deviceId}) state changed: ${JSON.stringify(event)}`
+      `Device "${deviceName}" (${this.state.deviceId}) state changed: ${event.name}=${event.last_read_state}`
     );
 
     if (event.name !== 'motion_binary') {
