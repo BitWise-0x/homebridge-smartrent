@@ -491,6 +491,9 @@ describe('SmartRentWebsocketClient', () => {
         name: 'locked',
         last_read_state: 'true',
       });
+      expect(String(vi.mocked(platform.log.debug).mock.calls)).not.toContain(
+        '[object Object]'
+      );
     });
 
     it('filters non-attribute_state messages', () => {
