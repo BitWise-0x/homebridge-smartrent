@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.13-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.12...v3.0.13-beta.1) (2026-12-11)
+
+### Bug Fixes
+
+* **websocket:** join each device once per connection ([0c25d9c](https://github.com/BitWise-0x/homebridge-smartrent/commit/0c25d9c70d59679ea920df437b80556609b04ca5))
+* **auth:** keep credentials and tokens out of logs ([4c26a57](https://github.com/BitWise-0x/homebridge-smartrent/commit/4c26a57d73b42758ea4a68cd3c430665987e493e))
+
 ## [3.0.12](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.11...v3.0.12) (2026-12-11)
 
 ### Bug Fixes
