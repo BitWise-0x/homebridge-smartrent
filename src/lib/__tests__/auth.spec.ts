@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 // --- Mocks must be declared before any import that triggers side effects ---
@@ -161,6 +162,30 @@ describe('SmartRentAuthClient', () => {
   });
 
   describe('_storeSession (indirectly)', () => {
+    it('reports the first session at info and later renewals at debug', async () => {
+      const exp = Math.floor(Date.now() / 1000) + 30;
+      (jwtDecode as ReturnType<typeof vi.fn>).mockReturnValue({
+        exp,
+        sub: 'User:42',
+      });
+      mockAxiosInstance.post.mockResolvedValue({
+        data: { access_token: 'jwt-token' },
+      });
+      const client = createClient();
+      const creds = { email: 'a@b.com', password: 'pass' };
+
+      await client.getAccessToken(creds);
+      await client.getAccessToken(creds);
+
+      expect(mockAxiosInstance.post).toHaveBeenCalledTimes(2);
+      expect(
+        vi
+          .mocked(mockLog.info)
+          .mock.calls.filter(c => String(c[0]).includes('SmartRent session'))
+      ).toHaveLength(1);
+      expect(mockLog.debug).toHaveBeenCalledWith('Renewed SmartRent session');
+    });
+
     it('decodes JWT, sets expiry 60s early, extracts userId from sub', async () => {
       const futureExp = Math.floor(Date.now() / 1000) + 7200;
       (jwtDecode as ReturnType<typeof vi.fn>).mockReturnValue({
@@ -357,6 +382,23 @@ describe('SmartRentAuthClient', () => {
   });
 
   describe('error handling', () => {
+    it('logs a network failure without the request it carried', async () => {
+      mockAxiosInstance.post.mockRejectedValue(
+        Object.assign(new Error('connect ECONNRESET'), {
+          config: { data: 'email=a%40b.com&password=hunter2' },
+        })
+      );
+      const client = createClient();
+      await client.getAccessToken({ email: 'a@b.com', password: 'hunter2' });
+
+      const logged = [
+        ...vi.mocked(mockLog.error).mock.calls,
+        ...vi.mocked(mockLog.warn).mock.calls,
+      ];
+      expect(String(logged)).toContain('connect ECONNRESET');
+      expect(inspect(logged, { depth: 5 })).not.toContain('hunter2');
+    });
+
     it('handles 401 error gracefully', async () => {
       (existsSync as ReturnType<typeof vi.fn>).mockReturnValue(false);
 
