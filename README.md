@@ -20,7 +20,7 @@
 
 <!-- [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2FBitWise-0x%2Fhomebridge-smartrent.svg?type=shield&issueType=security)](https://app.fossa.com/projects/git%2Bgithub.com%2FBitWise-0x%2Fhomebridge-smartrent?ref=badge_shield&issueType=security) -->
 
-The most comprehensive [SmartRent](https://smartrent.com) Homebridge integration to date, [Homebridge](https://homebridge.io) Verified. Control your SmartRent devices with [Apple Home](https://www.apple.com/ios/home/): supporting 6 device types w/ real-time updates, battery monitoring, and advanced status reporting.
+A comprehensive [SmartRent](https://smartrent.com) integration for Homebridge, [Homebridge](https://homebridge.io) Verified. Control your SmartRent devices with [Apple Home](https://www.apple.com/ios/home/): supporting 6 device types w/ real-time updates, battery monitoring, and advanced status reporting.
 
 </span>
 
@@ -35,14 +35,14 @@ The most comprehensive [SmartRent](https://smartrent.com) Homebridge integration
 
 <div align="center">
 
-| Device            | HomeKit Service         | Capabilities                                                                                                                                     |
-| ----------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 🔒 Locks          | LockMechanism + Battery | <ul><li>Lock/unlock</li><li>Battery level</li><li>Low battery alerts</li><li>Jam detection</li><li>Auto-lock timer</li></ul>                     |
-| 🌡️ Thermostats    | Thermostat + Fan        | <ul><li>Mode control (heat/cool/auto/aux heat)</li><li>Temperature</li><li>Humidity</li><li>Fan mode</li><li>Real-time operating state</li></ul> |
-| 💧 Leak Sensors   | LeakSensor + Battery    | <ul><li>Leak detection</li><li>Battery level</li><li>Low battery alerts</li></ul>                                                                |
-| 🔍 Motion Sensors | MotionSensor            | <ul><li>Motion detection</li><li>Real-time updates</li></ul>                                                                                     |
-| 🔌 Switches       | Switch                  | <ul><li>On/off control</li></ul>                                                                                                                 |
-| 💡 Dimmers        | Lightbulb               | <ul><li>On/off control</li><li>Brightness control</li></ul>                                                                                      |
+| Device            | HomeKit Service         | Capabilities                                                                                                                                                        |
+| ----------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🔒 Locks          | LockMechanism + Battery | <ul><li>Lock/unlock</li><li>Battery level</li><li>Low battery alerts</li><li>Jam detection</li><li>Auto-lock timer</li></ul>                                        |
+| 🌡️ Thermostats    | Thermostat + Fan        | <ul><li>Mode control (off/heat/cool/auto; aux heat shows as heat)</li><li>Temperature</li><li>Humidity</li><li>Fan mode</li><li>Real-time operating state</li></ul> |
+| 💧 Leak Sensors   | LeakSensor + Battery    | <ul><li>Leak detection</li><li>Battery level</li><li>Low battery alerts</li></ul>                                                                                   |
+| 🔍 Motion Sensors | MotionSensor            | <ul><li>Motion detection</li><li>Real-time updates</li></ul>                                                                                                        |
+| 🔌 Switches       | Switch                  | <ul><li>On/off control</li></ul>                                                                                                                                    |
+| 💡 Dimmers        | Lightbulb               | <ul><li>On/off control</li><li>Brightness control</li></ul>                                                                                                         |
 
 </div>
 
@@ -96,6 +96,7 @@ graph TD
 - **Device online/offline status**: Reports device reachability for all device types
 - **Two-factor authentication**: Full TOTP support for secured SmartRent accounts
 - **Auto-lock**: Configurable timer to automatically re-lock after unlocking
+- **Automatic discovery**: Devices added or removed in the SmartRent app appear in or leave HomeKit within 15 minutes, without a restart
 - **Per-device toggles**: Enable or disable any device type independently via config
 
 <br>
@@ -136,24 +137,24 @@ graph TD
 
 ## Configuration
 
-| Property                  | Type    | Default      | Description                                                                                         |
-| ------------------------- | ------- | ------------ | --------------------------------------------------------------------------------------------------- |
-| `email`                   | string  | _required_   | SmartRent account email                                                                             |
-| `password`                | string  | _required_   | SmartRent account password                                                                          |
-| `tfaSecret`               | string  |              | 32-character TOTP seed for two-factor authentication                                                |
-| `unitName`                | string  |              | Unit name, only needed if you have multiple units. Find it in the SmartRent app under the More tab. |
-| `enableLocks`             | boolean | `true`       | Enable lock accessories                                                                             |
-| `enableThermostats`       | boolean | `true`       | Enable thermostat accessories                                                                       |
-| `enableLeakSensors`       | boolean | `true`       | Enable leak sensor accessories                                                                      |
-| `enableMotionSensors`     | boolean | `true`       | Enable motion sensor accessories                                                                    |
-| `enableSwitches`          | boolean | `true`       | Enable switch accessories                                                                           |
-| `enableSwitchMultiLevels` | boolean | `true`       | Enable dimmer/multilevel switch accessories                                                         |
-| `enableAutoLock`          | boolean | `false`      | Automatically re-lock after unlocking                                                               |
-| `autoLockDelayInMinutes`  | integer | `5`          | Minutes to wait before auto-locking                                                                 |
-| `excludeDevices`          | array   |              | List of SmartRent device IDs to exclude from HomeKit. Device IDs are shown in logs at startup.      |
-| `lowBatteryThreshold`     | integer | `20`         | Battery percentage at or below which devices report low battery status (5–50)                       |
-| `temperatureUnit`         | string  | `fahrenheit` | Temperature display unit for thermostats (`fahrenheit` or `celsius`)                                |
-| `verboseLogging`          | boolean | `false`      | Enable verbose debug logging for troubleshooting                                                    |
+| Property                  | Type    | Default      | Description                                                                                                                              |
+| ------------------------- | ------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `email`                   | string  | _required_   | SmartRent account email                                                                                                                  |
+| `password`                | string  | _required_   | SmartRent account password                                                                                                               |
+| `tfaSecret`               | string  |              | 32-character TOTP seed for two-factor authentication                                                                                     |
+| `unitName`                | string  |              | Unit name, only needed if you have multiple units. Find it in the SmartRent app under the More tab.                                      |
+| `enableLocks`             | boolean | `true`       | Enable lock accessories                                                                                                                  |
+| `enableThermostats`       | boolean | `true`       | Enable thermostat accessories                                                                                                            |
+| `enableLeakSensors`       | boolean | `true`       | Enable leak sensor accessories                                                                                                           |
+| `enableMotionSensors`     | boolean | `true`       | Enable motion sensor accessories                                                                                                         |
+| `enableSwitches`          | boolean | `true`       | Enable switch accessories                                                                                                                |
+| `enableSwitchMultiLevels` | boolean | `true`       | Enable dimmer/multilevel switch accessories                                                                                              |
+| `enableAutoLock`          | boolean | `false`      | Automatically re-lock after unlocking                                                                                                    |
+| `autoLockDelayInMinutes`  | integer | `5`          | Minutes to wait before auto-locking                                                                                                      |
+| `excludeDevices`          | array   |              | List of SmartRent device IDs to exclude from HomeKit. Device IDs appear in the startup log (`Device found: …`) with `verboseLogging` on. |
+| `lowBatteryThreshold`     | integer | `20`         | Battery percentage at or below which devices report low battery status (5–50)                                                            |
+| `temperatureUnit`         | string  | `fahrenheit` | Temperature display unit for thermostats (`fahrenheit` or `celsius`)                                                                     |
+| `verboseLogging`          | boolean | `false`      | Enable verbose debug logging for troubleshooting                                                                                         |
 
 <br>
 
@@ -180,7 +181,7 @@ Automatically recompiles and restarts Homebridge on source changes:
 npm run watch
 ```
 
-This runs a local Homebridge instance in debug mode using the config at `./test/hbConfig/`. Stop any other Homebridge instances first to avoid port conflicts. The watch behavior can be adjusted in [`nodemon.json`](./nodemon.json).
+This runs a local Homebridge instance in debug mode with the config at `./test/hbConfig/config.json`, which you create with your own platform block (the setup script uses BSD `sed`, so it runs on macOS). Stop any other Homebridge instances first to avoid port conflicts. The watch behavior can be adjusted in [`nodemon.json`](./nodemon.json).
 
 ### Linting & Formatting
 
@@ -191,7 +192,15 @@ npm run prettier    # check formatting
 npm run format      # auto-fix formatting
 ```
 
-Commits must follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#summary), enforced by pre-commit hooks via [commitlint](https://commitlint.js.org/) and [husky](https://typicode.github.io/husky/).
+### Tests
+
+```sh
+npm test               # run the test suite
+npm run test:watch     # rerun on changes
+npm run test:coverage  # coverage report
+```
+
+Commits must follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#summary), checked by [commitlint](https://commitlint.js.org/) in a [husky](https://typicode.github.io/husky/) commit-msg hook. The pre-commit hook runs lint-staged, a type check and the test suite.
 
 <br>
 

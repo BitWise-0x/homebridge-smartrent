@@ -90,7 +90,7 @@
         "items": {
           "type": "integer"
         },
-        "description": "List of SmartRent device IDs to exclude from HomeKit. Device IDs are shown in the Homebridge logs at startup."
+        "description": "List of SmartRent device IDs to exclude from HomeKit. Device IDs appear in the startup log (Device found: …) with verbose logging on."
       },
       "lowBatteryThreshold": {
         "title": "Low battery threshold (%)",
