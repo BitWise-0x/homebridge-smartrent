@@ -48,7 +48,7 @@ A comprehensive [SmartRent](https://smartrent.com) integration for Homebridge, [
 
 All devices report online/offline status via the StatusActive characteristic.
 
-![Homebridge dashboard](homebridge-ui/public/screenshot2.png?v=3)
+![Homebridge status page with SmartRent log lines](homebridge-ui/public/screenshot2.png?v=3)
 
 <br>
 
