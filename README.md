@@ -103,6 +103,8 @@ graph TD
 
 ## Installation
 
+Requires Node.js 22.10.0+, 24.0.0+, or 26.0.0+ and Homebridge 1.8.0+ or 2.0.0+.
+
 [Install Homebridge](https://github.com/homebridge/homebridge/wiki), add it to [Apple Home](https://github.com/homebridge/homebridge/blob/main/README.md#adding-homebridge-to-ios), then install and configure Homebridge SmartRent.
 
 ### Recommended
@@ -137,24 +139,25 @@ graph TD
 
 ## Configuration
 
-| Property                  | Type    | Default      | Description                                                                                                                              |
-| ------------------------- | ------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `email`                   | string  | _required_   | SmartRent account email                                                                                                                  |
-| `password`                | string  | _required_   | SmartRent account password                                                                                                               |
-| `tfaSecret`               | string  |              | 32-character TOTP seed for two-factor authentication                                                                                     |
-| `unitName`                | string  |              | Unit name, only needed if you have multiple units. Find it in the SmartRent app under the More tab.                                      |
-| `enableLocks`             | boolean | `true`       | Enable lock accessories                                                                                                                  |
-| `enableThermostats`       | boolean | `true`       | Enable thermostat accessories                                                                                                            |
-| `enableLeakSensors`       | boolean | `true`       | Enable leak sensor accessories                                                                                                           |
-| `enableMotionSensors`     | boolean | `true`       | Enable motion sensor accessories                                                                                                         |
-| `enableSwitches`          | boolean | `true`       | Enable switch accessories                                                                                                                |
-| `enableSwitchMultiLevels` | boolean | `true`       | Enable dimmer/multilevel switch accessories                                                                                              |
-| `enableAutoLock`          | boolean | `false`      | Automatically re-lock after unlocking                                                                                                    |
-| `autoLockDelayInMinutes`  | integer | `5`          | Minutes to wait before auto-locking                                                                                                      |
-| `excludeDevices`          | array   |              | List of SmartRent device IDs to exclude from HomeKit. Device IDs appear in the startup log (`Device found: …`) with `verboseLogging` on. |
-| `lowBatteryThreshold`     | integer | `20`         | Battery percentage at or below which devices report low battery status (5–50)                                                            |
-| `temperatureUnit`         | string  | `fahrenheit` | Temperature display unit for thermostats (`fahrenheit` or `celsius`)                                                                     |
-| `verboseLogging`          | boolean | `false`      | Enable verbose debug logging for troubleshooting                                                                                         |
+| Property                  | Type    | Default       | Description                                                                                                                              |
+| ------------------------- | ------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                    | string  | `"SmartRent"` | Platform name shown in the Homebridge log                                                                                                |
+| `email`                   | string  | _required_    | SmartRent account email                                                                                                                  |
+| `password`                | string  | _required_    | SmartRent account password                                                                                                               |
+| `tfaSecret`               | string  |               | 32-character TOTP seed for two-factor authentication                                                                                     |
+| `unitName`                | string  |               | Unit name, only needed if you have multiple units. Find it in the SmartRent app under the More tab.                                      |
+| `enableLocks`             | boolean | `true`        | Enable lock accessories                                                                                                                  |
+| `enableThermostats`       | boolean | `true`        | Enable thermostat accessories                                                                                                            |
+| `enableLeakSensors`       | boolean | `true`        | Enable leak sensor accessories                                                                                                           |
+| `enableMotionSensors`     | boolean | `true`        | Enable motion sensor accessories                                                                                                         |
+| `enableSwitches`          | boolean | `true`        | Enable switch accessories                                                                                                                |
+| `enableSwitchMultiLevels` | boolean | `true`        | Enable dimmer/multilevel switch accessories                                                                                              |
+| `enableAutoLock`          | boolean | `false`       | Automatically re-lock after unlocking                                                                                                    |
+| `autoLockDelayInMinutes`  | integer | `5`           | Minutes to wait before auto-locking (1–1440)                                                                                             |
+| `excludeDevices`          | array   |               | List of SmartRent device IDs to exclude from HomeKit. Device IDs appear in the startup log (`Device found: …`) with `verboseLogging` on. |
+| `lowBatteryThreshold`     | integer | `20`          | Battery percentage at or below which devices report low battery status (5–50)                                                            |
+| `temperatureUnit`         | string  | `fahrenheit`  | Temperature display unit for thermostats (`fahrenheit` or `celsius`)                                                                     |
+| `verboseLogging`          | boolean | `false`       | Enable verbose debug logging for troubleshooting                                                                                         |
 
 <br>
 
@@ -163,7 +166,7 @@ graph TD
 ### Prerequisites
 
 - Node.js 22.10.0+, 24.0.0+, or 26.0.0+
-- Homebridge 1.8.0+ or 2.0.0-beta+
+- Homebridge 1.8.0+ or 2.0.0+
 
 ### Setup
 
@@ -181,7 +184,7 @@ Automatically recompiles and restarts Homebridge on source changes:
 npm run watch
 ```
 
-This runs a local Homebridge instance in debug mode with the config at `./test/hbConfig/config.json`, which you create with your own platform block (the setup script uses BSD `sed`, so it runs on macOS). Stop any other Homebridge instances first to avoid port conflicts. The watch behavior can be adjusted in [`nodemon.json`](./nodemon.json).
+This runs a local Homebridge instance in debug mode with the config at `./test/hbConfig/config.json`, copied from `config-template.json` on first run; add your SmartRent email and password to its platform block. The template serves the Homebridge UI on port 8581 without a login. The setup script uses BSD `sed`, so it runs on macOS. Stop any other Homebridge instances first to avoid port conflicts. The watch behavior can be adjusted in [`nodemon.json`](./nodemon.json).
 
 ### Linting & Formatting
 
@@ -205,6 +208,20 @@ Commits must follow [Conventional Commits](https://www.conventionalcommits.org/e
 <br>
 
 ## Troubleshooting
+
+### Log says `Unit … not found`
+
+`unitName` does not match a unit on the account. Copy the name exactly as the SmartRent app shows it under the More tab, or clear it to use the first unit.
+
+### Log says `No SmartRent hub found`
+
+SmartRent lists the unit without a hub, so there are no devices to add. Check that the hub shows online in the SmartRent app.
+
+### A device is missing or behaves oddly
+
+Turn on `verboseLogging` and restart. The startup log lists each device as `Device found: name (id, type)` with its attributes; include those lines in an issue.
+
+### General
 
 If you run into issues, check the [Homebridge troubleshooting wiki](https://github.com/homebridge/homebridge/wiki/Basic-Troubleshooting) first. If the problem persists, [open an issue](https://github.com/BitWise-0x/homebridge-smartrent/issues/new/choose) with as much detail as possible.
 
