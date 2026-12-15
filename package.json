@@ -37,8 +37,7 @@
     "dist",
     "config.example.json",
     "config.schema.json",
-    "CHANGELOG.md",
-    "screenshot.png"
+    "CHANGELOG.md"
   ],
   "scripts": {
     "prettier": "prettier --check .",
