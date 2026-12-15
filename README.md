@@ -2,7 +2,7 @@
 
 <h1>
   <a href="https://github.com/BitWise-0x/homebridge-smartrent">
-    <img align="center" src="https://raw.githubusercontent.com/BitWise-0x/homebridge-smartrent/main/homebridge-ui/public/banner.png" />
+    <img align="center" src="https://raw.githubusercontent.com/BitWise-0x/homebridge-smartrent/main/homebridge-ui/public/banner.svg" />
   </a>
   <br />
   Homebridge SmartRent
