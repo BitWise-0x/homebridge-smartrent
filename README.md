@@ -48,7 +48,7 @@ A comprehensive [SmartRent](https://smartrent.com) integration for Homebridge, [
 
 All devices report online/offline status via the StatusActive characteristic.
 
-![Homebridge dashboard](homebridge-ui/public/screenshot2.png?v=2)
+![Homebridge dashboard](homebridge-ui/public/screenshot2.png?v=3)
 
 <br>
 
@@ -116,7 +116,7 @@ Requires Node.js 22.10.0+, 24.0.0+, or 26.0.0+ and Homebridge 1.8.0+ or 2.0.0+.
 3. Log in to SmartRent through the settings panel, and optionally set your unit name.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/BitWise-0x/homebridge-smartrent/main/homebridge-ui/public/screenshot1.png?v=3" width="400" alt="Plugin settings screenshot" />
+  <img src="https://raw.githubusercontent.com/BitWise-0x/homebridge-smartrent/main/homebridge-ui/public/screenshot1.png?v=4" width="400" alt="Plugin settings screenshot" />
 </p>
 
 ### Manual
