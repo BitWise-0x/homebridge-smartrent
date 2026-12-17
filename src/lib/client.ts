@@ -11,6 +11,7 @@ import {
   WS_VERSION,
 } from './request.js';
 import { SmartRentAuthClient } from './auth.js';
+import { formatError } from './utils.js';
 import { SmartRentPlatform } from '../platform.js';
 import WebSocket from 'ws';
 import { Logger } from 'homebridge';
@@ -553,7 +554,10 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
         this.log.debug(line);
       }
     } catch (error) {
-      this.log.error('Failed to process WebSocket message:', error);
+      this.log.error(
+        'Failed to process WebSocket message:',
+        formatError(error)
+      );
     }
   }
 
@@ -582,7 +586,7 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
     setTimeout(() => {
       this._reconnecting = false;
       this.wsClient = this._initializeWsClient().catch(err => {
-        this.log.error('WebSocket reconnection failed:', err);
+        this.log.error('WebSocket reconnection failed:', formatError(err));
         this._scheduleReconnect();
         return undefined;
       });

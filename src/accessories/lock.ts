@@ -3,7 +3,7 @@ import { SmartRentPlatform } from '../platform.js';
 import type { SmartRentAccessory } from './index.js';
 import { LockData } from '../devices/lock.js';
 import { WSEvent } from '../lib/client.js';
-import { findStateByName } from '../lib/utils.js';
+import { findStateByName, formatError } from '../lib/utils.js';
 
 /**
  * Lock Accessory
@@ -142,7 +142,7 @@ export class LockAccessory {
     } catch (error) {
       this.platform.log.error(
         `Failed to get battery level for "${deviceName}":`,
-        error
+        formatError(error)
       );
       return this._cachedBatteryLevel;
     }
@@ -162,7 +162,7 @@ export class LockAccessory {
     } catch (error) {
       this.platform.log.error(
         `Failed to get low battery status for "${deviceName}":`,
-        error
+        formatError(error)
       );
       const threshold = this.platform.config.lowBatteryThreshold ?? 20;
       return this._cachedBatteryLevel <= threshold
@@ -234,7 +234,7 @@ export class LockAccessory {
     } catch (error) {
       this.platform.log.error(
         `Failed to set "${deviceName}" to ${targetState}:`,
-        error
+        formatError(error)
       );
       throw error;
     }
@@ -275,7 +275,7 @@ export class LockAccessory {
             this.platform.log.debug('Relocking lock');
             await this.handleLockTargetStateSet(true);
           } catch (error) {
-            this.platform.log.error('Auto-lock failed:', error);
+            this.platform.log.error('Auto-lock failed:', formatError(error));
           } finally {
             this.timerSet = false;
           }

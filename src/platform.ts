@@ -11,6 +11,7 @@ import {
   SwitchMultilevelAccessory,
 } from './accessories/index.js';
 import { SmartRentApi } from './lib/api.js';
+import { formatError } from './lib/utils.js';
 import { DeviceDataUnion } from './devices/index.js';
 import { SmartRentPlatformConfig } from './lib/config.js';
 
@@ -80,7 +81,10 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
           await this.startDeviceDiscovery();
         }
       } catch (error) {
-        log.error('Failed to initialize SmartRent platform:', error);
+        log.error(
+          'Failed to initialize SmartRent platform:',
+          formatError(error)
+        );
       }
       log.debug('Executed didFinishLaunching callback');
     });
@@ -219,7 +223,7 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
     await this.discoverDevices();
     this._discoveryTimer = setInterval(() => {
       this.discoverDevices().catch(error =>
-        this.log.warn('Device rediscovery failed:', error)
+        this.log.warn('Device rediscovery failed:', formatError(error))
       );
     }, DISCOVERY_INTERVAL_MS);
     // Don't hold the event loop open on shutdown.
@@ -258,7 +262,10 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
     } catch (error) {
       // A failed request is not evidence that the account has no devices;
       // treating it as such would unregister every accessory the user has.
-      this.log.warn('Device discovery failed, keeping known devices:', error);
+      this.log.warn(
+        'Device discovery failed, keeping known devices:',
+        formatError(error)
+      );
       return;
     }
 

@@ -1,4 +1,10 @@
-import { findStateByName, formatAttributes, formatDevice } from '../utils.js';
+import { AxiosError, AxiosHeaders } from 'axios';
+import {
+  findStateByName,
+  formatAttributes,
+  formatDevice,
+  formatError,
+} from '../utils.js';
 import { DeviceAttribute, DeviceDataUnion } from '../../devices/index.js';
 
 describe('findStateByName', () => {
@@ -83,5 +89,44 @@ describe('formatDevice', () => {
     expect(formatDevice({ ...device, online: false })).toBe(
       'Closet - Leak Sensor (3629130, sensor_notification, offline): leak=false'
     );
+  });
+});
+
+describe('formatError', () => {
+  const config = {
+    method: 'get',
+    url: '/units',
+    headers: new AxiosHeaders({ Authorization: 'Bearer secret' }),
+  };
+
+  it('reduces an HTTP error response to status and request', () => {
+    const error = new AxiosError(
+      'Request failed with status code 502',
+      'ERR_BAD_RESPONSE',
+      config,
+      {},
+      {
+        status: 502,
+        statusText: 'Bad Gateway',
+        headers: {},
+        config,
+        data: { title: 'Error 502: Bad gateway' },
+      }
+    );
+    expect(formatError(error)).toBe('502 Bad Gateway (GET /units)');
+  });
+
+  it('keeps the axios message when no response arrived', () => {
+    const error = new AxiosError(
+      'timeout of 10000ms exceeded',
+      'ECONNABORTED',
+      config
+    );
+    expect(formatError(error)).toBe('timeout of 10000ms exceeded (GET /units)');
+  });
+
+  it('uses the message of any other error', () => {
+    expect(formatError(new Error('boom'))).toBe('boom');
+    expect(formatError('plain')).toBe('plain');
   });
 });
