@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.15-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.14...v3.0.15-beta.1) (2026-12-17)
+
+### Bug Fixes
+
+* **logging:** log request failures on one line ([0fc4fd1](https://github.com/BitWise-0x/homebridge-smartrent/commit/0fc4fd1e3c4e982f92c818f1c11f0e35b2b33857))
+
 ## [3.0.14](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.13...v3.0.14) (2026-12-11)
 
 ### Bug Fixes
