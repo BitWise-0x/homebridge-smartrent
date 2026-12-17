@@ -3,7 +3,7 @@ import { SmartRentPlatform } from '../platform.js';
 import type { SmartRentAccessory } from './index.js';
 import { LeakSensorData } from '../devices/leakSensor.js';
 import { WSEvent } from '../lib/client.js';
-import { findStateByName } from '../lib/utils.js';
+import { findStateByName, formatError } from '../lib/utils.js';
 
 /**
  * Leak Sensor Accessory
@@ -140,7 +140,7 @@ export class LeakSensorAccessory {
     } catch (error) {
       this.platform.log.error(
         `Failed to get battery level for "${deviceName}":`,
-        error
+        formatError(error)
       );
       return this._cachedBatteryLevel;
     }
@@ -160,7 +160,7 @@ export class LeakSensorAccessory {
     } catch (error) {
       this.platform.log.error(
         `Failed to get low battery status for "${deviceName}":`,
-        error
+        formatError(error)
       );
       const threshold = this.platform.config.lowBatteryThreshold ?? 20;
       return this._cachedBatteryLevel <= threshold

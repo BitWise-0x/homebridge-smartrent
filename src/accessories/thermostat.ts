@@ -8,7 +8,7 @@ import {
   ThermostatMode,
 } from '../devices/index.js';
 import { WSEvent } from '../lib/client.js';
-import { findStateByName } from '../lib/utils.js';
+import { findStateByName, formatError } from '../lib/utils.js';
 
 export class ThermostatAccessory {
   private readonly thermostatService: Service;
@@ -569,7 +569,7 @@ export class ThermostatAccessory {
     } catch (error) {
       this.platform.log.error(
         'Failed to get CurrentHeatingCoolingState:',
-        error
+        formatError(error)
       );
       return this.state.heating_cooling_state.current;
     }
@@ -590,7 +590,7 @@ export class ThermostatAccessory {
     } catch (error) {
       this.platform.log.error(
         'Failed to get TargetHeatingCoolingState:',
-        error
+        formatError(error)
       );
       return this.state.heating_cooling_state.target;
     }
@@ -631,7 +631,10 @@ export class ThermostatAccessory {
       this.state.current_temperature.current = currentValue;
       return currentValue;
     } catch (error) {
-      this.platform.log.error('Failed to get CurrentTemperature:', error);
+      this.platform.log.error(
+        'Failed to get CurrentTemperature:',
+        formatError(error)
+      );
       return this.state.current_temperature.current;
     }
   }
@@ -648,7 +651,10 @@ export class ThermostatAccessory {
       this.state.target_temperature.current = currentValue;
       return currentValue;
     } catch (error) {
-      this.platform.log.error('Failed to get TargetTemperature:', error);
+      this.platform.log.error(
+        'Failed to get TargetTemperature:',
+        formatError(error)
+      );
       return this.state.target_temperature.current;
     }
   }
@@ -677,7 +683,7 @@ export class ThermostatAccessory {
       const mode = deviceMode === 'cool' ? 'cooling' : 'heating';
 
       this.platform.log.info(
-        `Setting "${deviceName}" ${mode} temperature to ${numValue}°C (${fahrenheit}°F)`
+        `Setting "${deviceName}" ${mode} temperature to ${numValue.toFixed(1)}°C (${fahrenheit}°F)`
       );
 
       // Validate Fahrenheit temperature is within SmartRent's allowed range
@@ -706,12 +712,12 @@ export class ThermostatAccessory {
       this.state.target_temperature.current = numValue;
 
       this.platform.log.info(
-        `Successfully set "${deviceName}" ${mode} temperature to ${numValue}°C (${fahrenheit}°F)`
+        `Successfully set "${deviceName}" ${mode} temperature to ${numValue.toFixed(1)}°C (${fahrenheit}°F)`
       );
     } catch (error) {
       this.platform.log.error(
         `Failed to set "${deviceName}" temperature:`,
-        error
+        formatError(error)
       );
       if (
         error &&
@@ -761,7 +767,10 @@ export class ThermostatAccessory {
       this.state.current_relative_humidity.current = currentValue;
       return currentValue;
     } catch (error) {
-      this.platform.log.error('Failed to get CurrentRelativeHumidity:', error);
+      this.platform.log.error(
+        'Failed to get CurrentRelativeHumidity:',
+        formatError(error)
+      );
       return this.state.current_relative_humidity.current;
     }
   }
@@ -781,7 +790,7 @@ export class ThermostatAccessory {
     } catch (error) {
       this.platform.log.error(
         'Failed to get CoolingThresholdTemperature:',
-        error
+        formatError(error)
       );
       return this.state.cooling_threshold_temperature.current;
     }
@@ -829,7 +838,7 @@ export class ThermostatAccessory {
     } catch (error) {
       this.platform.log.error(
         'Failed to get HeatingThresholdTemperature:',
-        error
+        formatError(error)
       );
       return this.state.heating_threshold_temperature.current;
     }
@@ -875,7 +884,10 @@ export class ThermostatAccessory {
       this.state.fan_on.current = currentValue;
       return currentValue;
     } catch (error) {
-      this.platform.log.error('Failed to get On (fan mode):', error);
+      this.platform.log.error(
+        'Failed to get On (fan mode):',
+        formatError(error)
+      );
       return this.state.fan_on.current;
     }
   }
