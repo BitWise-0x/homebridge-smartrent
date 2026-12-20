@@ -306,13 +306,25 @@ export class SmartRentAuthClient {
    * @returns OAuth2 session data
    */
   private async _startBasicSession(credentials: LoginCredentials) {
-    return this._requestSession(credentials, SESSION_PATH).catch(error => {
-      this._handleResponseError(
-        error,
-        'Invalid email or password',
-        'create session'
-      );
-    });
+    const request = () => this._requestSession(credentials, SESSION_PATH);
+    return request()
+      .catch((error: unknown) => {
+        if ((error as AxiosError).response) {
+          throw error;
+        }
+        // No answer (timeout, dropped connection) gets one more attempt.
+        this.log.debug(
+          `Login got no response, retrying: ${(error as Error)?.message ?? String(error)}`
+        );
+        return request();
+      })
+      .catch(error => {
+        this._handleResponseError(
+          error,
+          'Invalid email or password',
+          'create session'
+        );
+      });
   }
 
   /**

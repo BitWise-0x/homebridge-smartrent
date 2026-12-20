@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.16-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.15...v3.0.16-beta.1) (2026-12-20)
+
+### Bug Fixes
+
+* **auth:** retry a login that gets no response ([ab90b70](https://github.com/BitWise-0x/homebridge-smartrent/commit/ab90b706f49f07c6c76d99f463fbb019dcf54943))
+
 ## [3.0.15](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.14...v3.0.15) (2026-12-17)
 
 ### Bug Fixes
