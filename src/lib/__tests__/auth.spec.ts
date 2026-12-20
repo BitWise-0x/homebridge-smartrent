@@ -394,9 +394,66 @@ describe('SmartRentAuthClient', () => {
       const logged = [
         ...vi.mocked(mockLog.error).mock.calls,
         ...vi.mocked(mockLog.warn).mock.calls,
+        ...vi.mocked(mockLog.debug).mock.calls,
       ];
       expect(String(logged)).toContain('connect ECONNRESET');
       expect(inspect(logged, { depth: 5 })).not.toContain('hunter2');
+    });
+
+    it('retries a login that got no response', async () => {
+      mockAxiosInstance.post
+        .mockRejectedValueOnce(new Error('timeout of 10000ms exceeded'))
+        .mockResolvedValueOnce({ data: { access_token: 'new-token' } });
+
+      const client = createClient();
+      const token = await client.getAccessToken({
+        email: 'a@b.com',
+        password: 'pass',
+      });
+      expect(token).toBe('new-token');
+      expect(mockAxiosInstance.post).toHaveBeenCalledTimes(2);
+      expect(mockLog.error).not.toHaveBeenCalled();
+    });
+
+    it('gives up after one retry', async () => {
+      mockAxiosInstance.post.mockRejectedValue(
+        new Error('timeout of 10000ms exceeded')
+      );
+
+      const client = createClient();
+      const token = await client.getAccessToken({
+        email: 'a@b.com',
+        password: 'pass',
+      });
+      expect(token).toBeUndefined();
+      expect(mockAxiosInstance.post).toHaveBeenCalledTimes(2);
+      expect(mockLog.error).toHaveBeenCalled();
+    });
+
+    it('does not retry a rejected login', async () => {
+      const err = new Error('Unauthorized');
+      (err as Record<string, unknown>).isAxiosError = true;
+      (err as Record<string, unknown>).response = { status: 401 };
+      mockAxiosInstance.post.mockRejectedValue(err);
+
+      const client = createClient();
+      await client.getAccessToken({ email: 'a@b.com', password: 'pass' });
+      expect(mockAxiosInstance.post).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry the 2FA step', async () => {
+      mockAxiosInstance.post
+        .mockResolvedValueOnce({ data: { tfa_api_token: 'tfa-token' } })
+        .mockRejectedValue(new Error('timeout of 10000ms exceeded'));
+
+      const client = createClient();
+      const token = await client.getAccessToken({
+        email: 'a@b.com',
+        password: 'pass',
+        tfaSecret: 'JBSWY3DPEHPK3PXP',
+      });
+      expect(token).toBeUndefined();
+      expect(mockAxiosInstance.post).toHaveBeenCalledTimes(2);
     });
 
     it('handles 401 error gracefully', async () => {
