@@ -13,8 +13,16 @@ import {
 import { SmartRentAuthClient } from './auth.js';
 import { formatError } from './utils.js';
 import { SmartRentPlatform } from '../platform.js';
+import { DeviceAttribute, DeviceDataUnion } from '../devices/index.js';
 import WebSocket from 'ws';
 import { Logger } from 'homebridge';
+
+/** Lets the joins finish, and gathers several into one refresh. */
+const REFRESH_DELAY_MS = 1000;
+const REFRESH_INTERVAL_MS = 30 * 1000;
+const MAX_REFRESH_RETRIES = 5;
+/** How long fetched state may lag behind an event or a write. */
+const SETTLE_MS = 30 * 1000;
 
 export type WSDeviceList = `devices:${string}`;
 export type WSEvent = {
@@ -383,6 +391,14 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
   // first channel.
   private _joined = new WeakMap<WebSocket, Set<number>>();
   private _heartbeatInterval: NodeJS.Timeout | null = null;
+  private _refreshTimer?: NodeJS.Timeout;
+  private _refreshDue = 0;
+  private _refreshedAt = 0;
+  private _refreshFailures = 0;
+  // When fetched state counts again per `device:attribute` after an event or a
+  // write, and the writes in progress.
+  private readonly _settledAt = new Map<string, number>();
+  private readonly _writing = new Map<string, number>();
 
   constructor(readonly platform: SmartRentPlatform) {
     super(platform);
@@ -478,6 +494,87 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
     this._subscribeRetries = {};
     this._startHeartbeat(ws);
     this.devices.forEach(device => this.subscribeDevice(device));
+    if (this.devices.length) {
+      this._scheduleRefresh(REFRESH_DELAY_MS);
+    }
+  }
+
+  /** A join does not resend state, so fetch what changed without a channel. */
+  private _scheduleRefresh(delay: number) {
+    const due = Math.max(
+      Date.now() + delay,
+      this._refreshedAt + REFRESH_INTERVAL_MS
+    );
+    if (this._refreshTimer && this._refreshDue <= due) {
+      return;
+    }
+    clearTimeout(this._refreshTimer);
+    this._refreshDue = due;
+    this._refreshTimer = setTimeout(async () => {
+      this._refreshTimer = undefined;
+      this._refreshedAt = Date.now();
+      if (await this.platform.refreshState()) {
+        this._refreshFailures = 0;
+      } else if (++this._refreshFailures <= MAX_REFRESH_RETRIES) {
+        this._scheduleRefresh(REFRESH_INTERVAL_MS);
+      } else {
+        this._refreshFailures = 0;
+      }
+    }, due - Date.now());
+    this._refreshTimer.unref?.();
+  }
+
+  public stopRefresh() {
+    clearTimeout(this._refreshTimer);
+    this._refreshTimer = undefined;
+  }
+
+  private _holdFetched(key: string) {
+    this._settledAt.set(key, Date.now() + SETTLE_MS);
+  }
+
+  /**
+   * Hold fetched state back during a write. Call the result when it ends, with
+   * whether it succeeded: a failed write may still have reached the device.
+   */
+  public beginWrite(deviceId: string, attributes: DeviceAttribute[]) {
+    const keys = attributes.map(({ name }) => `${deviceId}:${name}`);
+    for (const key of keys) {
+      this._writing.set(key, (this._writing.get(key) ?? 0) + 1);
+    }
+    return (succeeded: boolean) => {
+      for (const key of keys) {
+        this._writing.set(key, (this._writing.get(key) ?? 1) - 1);
+        this._holdFetched(key);
+      }
+      if (!succeeded) {
+        this._scheduleRefresh(SETTLE_MS + REFRESH_DELAY_MS);
+      }
+    };
+  }
+
+  /** Hand fetched state to the device handler, except where it may be stale. */
+  public applyFetchedState(device: DeviceDataUnion, fetchStartedAt: number) {
+    const handler = (this.event as Record<string, (event: WSEvent) => void>)[
+      device.id
+    ];
+    if (!handler) {
+      return;
+    }
+    for (const { name, state } of device.attributes) {
+      if (state == null || state === '' || name === 'notifications') {
+        continue;
+      }
+      const key = `${device.id}:${name}`;
+      if (
+        this._writing.get(key) ||
+        (this._settledAt.get(key) ?? 0) > fetchStartedAt
+      ) {
+        this._scheduleRefresh(SETTLE_MS + REFRESH_DELAY_MS);
+        continue;
+      }
+      handler({ name, last_read_state: String(state) } as WSEvent);
+    }
   }
 
   private _startHeartbeat(ws: WebSocket) {
@@ -517,6 +614,7 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
         // State arriving shows the channel holds, so later closes retry from
         // the shortest delay again.
         delete this._rejoins[Number(device)];
+        this._holdFetched(`${device}:${payload.name}`);
         const handler = this.event[device] as
           (((event: WSEvent) => void) & { size?: number }) | undefined;
         if (typeof handler === 'function') {
@@ -569,7 +667,10 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
       return;
     }
     const delay = Math.min(5000 * Math.pow(2, attempt - 1), 60000);
-    setTimeout(() => this.subscribeDevice(deviceId), delay);
+    setTimeout(() => {
+      this.subscribeDevice(deviceId);
+      this._scheduleRefresh(REFRESH_DELAY_MS);
+    }, delay);
   }
 
   private _scheduleReconnect() {

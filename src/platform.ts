@@ -34,7 +34,7 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
   public accessories: SmartRentAccessory[] = [];
 
   private _discoveryTimer?: ReturnType<typeof setInterval>;
-  private _discoveryChain?: Promise<void>;
+  private _discoveryChain?: Promise<unknown>;
   // Accessories whose handler has been attached, so repeated discovery
   // passes never build a second handler for the same accessory.
   private readonly _handledUUIDs = new Set<string>();
@@ -89,7 +89,10 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
       log.debug('Executed didFinishLaunching callback');
     });
 
-    this.api.on('shutdown', () => this.stopDeviceDiscovery());
+    this.api.on('shutdown', () => {
+      this.stopDeviceDiscovery();
+      this.smartRentApi.websocket.stopRefresh();
+    });
   }
 
   configureAccessory(accessory: SmartRentAccessory): void {
@@ -257,12 +260,49 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
     // a newer pass ran, unregistering anything the newer pass added. Run one
     // at a time, and chain onto the in-flight pass so a caller still sees a
     // complete, up-to-date discovery rather than a silently dropped one.
+    await this._enqueue(() => this._discoverDevices());
+  }
+
+  /**
+   * Apply the current state of the known devices, without adding or removing
+   * any. Returns false when it could not be read.
+   */
+  async refreshState(): Promise<boolean> {
+    return this._enqueue(async () => {
+      const fetchStartedAt = Date.now();
+      try {
+        const devices = await this.smartRentApi.discoverDevices();
+        devices
+          .filter(device => this._isActive(device))
+          .forEach(device =>
+            this.smartRentApi.websocket.applyFetchedState(
+              device,
+              fetchStartedAt
+            )
+          );
+        return devices.length > 0;
+      } catch (error) {
+        this.log.warn('State refresh failed:', formatError(error));
+        return false;
+      }
+    });
+  }
+
+  private _isActive(device: DeviceDataUnion): boolean {
+    const uuid = this.api.hap.uuid.generate(device.id.toString());
+    return (
+      this._handledUUIDs.has(uuid) &&
+      this.accessories.some(accessory => accessory.UUID === uuid)
+    );
+  }
+
+  private async _enqueue<T>(task: () => Promise<T>): Promise<T> {
     const run = (this._discoveryChain ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => this._discoverDevices());
+      .then(task);
     this._discoveryChain = run;
     try {
-      await run;
+      return await run;
     } finally {
       if (this._discoveryChain === run) {
         this._discoveryChain = undefined;
@@ -271,6 +311,7 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
   }
 
   private async _discoverDevices() {
+    const fetchStartedAt = Date.now();
     let allDevices: DeviceDataUnion[];
     try {
       allDevices = await this.smartRentApi.discoverDevices();
@@ -317,8 +358,12 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
       const existingAccessory = this.accessories.find(
         accessory => accessory.UUID === uuid
       );
+      const hasHandler = this._handledUUIDs.has(uuid);
       if (this._initAccessory(uuid, device, existingAccessory)) {
         activeUUIDs.add(uuid);
+        if (hasHandler) {
+          this.smartRentApi.websocket.applyFetchedState(device, fetchStartedAt);
+        }
       }
     }
 

@@ -82,7 +82,7 @@
         "default": 5,
         "minimum": 1,
         "maximum": 1440,
-        "description": "The delay in minutes after the last unlock to automatically lock the door."
+        "description": "The delay in minutes to automatically lock the door after an unlock, or after a restart that finds it unlocked."
       },
       "excludeDevices": {
         "title": "Exclude devices",
