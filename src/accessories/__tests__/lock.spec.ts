@@ -1,8 +1,12 @@
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { LockAccessory } from '../lock.js';
+import type { SmartRentPlatform } from '../../platform.js';
+import type { SmartRentPlatformConfig } from '../../lib/config.js';
+import type { SmartRentAccessory } from '../index.js';
 
 /**
- * LockAccessory has tightly coupled logic requiring full Homebridge mocking.
- * We test the pure logic patterns extracted from the source:
+ * Auto-lock runs against the real LockAccessory with a stubbed Homebridge API.
+ * The rest tests the pure logic patterns extracted from the source:
  * - Auto-lock timer scheduling logic
  * - Battery level threshold comparison
  * - Jammed notification detection from event string
@@ -122,24 +126,6 @@ describe('Lock accessory pure logic', () => {
   });
 
   describe('auto-lock timer scheduling logic', () => {
-    it('schedules timer only when UNSECURED and autoLock is enabled', () => {
-      const shouldSchedule = (
-        value: number,
-        enableAutoLock: boolean,
-        autoLockDelayInMinutes: number | undefined
-      ) =>
-        value === LockTargetState.UNSECURED &&
-        enableAutoLock &&
-        !!autoLockDelayInMinutes;
-
-      expect(shouldSchedule(LockTargetState.UNSECURED, true, 5)).toBe(true);
-      expect(shouldSchedule(LockTargetState.SECURED, true, 5)).toBe(false);
-      expect(shouldSchedule(LockTargetState.UNSECURED, false, 5)).toBe(false);
-      expect(shouldSchedule(LockTargetState.UNSECURED, true, undefined)).toBe(
-        false
-      );
-    });
-
     it('timer delay is minutes * 60 * 1000', () => {
       const minutes = 5;
       expect(minutes * 60 * 1000).toBe(300000);
@@ -160,5 +146,97 @@ describe('Lock accessory pure logic', () => {
       scheduleAutoLock(); // should be no-op
       expect(timerCount).toBe(1);
     });
+  });
+});
+
+describe('LockAccessory auto-lock', () => {
+  const MINUTE_MS = 60 * 1000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function createServiceStub() {
+    const characteristic = {
+      onGet: vi.fn(() => characteristic),
+      onSet: vi.fn(() => characteristic),
+    };
+    const stub = {
+      setCharacteristic: vi.fn(() => stub),
+      getCharacteristic: vi.fn(() => characteristic),
+      updateCharacteristic: vi.fn(() => stub),
+      addOptionalCharacteristic: vi.fn(() => stub),
+    };
+    return stub;
+  }
+
+  async function unlock(config: Partial<SmartRentPlatformConfig>) {
+    const setState = vi.fn(async () => []);
+    const platform = {
+      log: { info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      config,
+      api: {
+        hap: {
+          Characteristic: {
+            LockTargetState,
+            LockCurrentState: LockTargetState,
+          },
+          Service: {},
+        },
+      },
+      smartRentApi: { setState, websocket: { event: {} } },
+    } as unknown as SmartRentPlatform;
+    const accessory = {
+      context: {
+        device: {
+          id: 1,
+          name: 'Front Door',
+          online: true,
+          battery_level: 90,
+          room: { hub_id: 2 },
+          attributes: [{ name: 'locked', state: 'true' }],
+        },
+      },
+      getService: vi.fn(() => createServiceStub()),
+    } as unknown as SmartRentAccessory;
+
+    const lock = new LockAccessory(platform, accessory);
+    await lock.handleLockTargetStateSet(LockTargetState.UNSECURED);
+    setState.mockClear();
+    return setState;
+  }
+
+  it('relocks after the configured delay', async () => {
+    const setState = await unlock({
+      enableAutoLock: true,
+      autoLockDelayInMinutes: 2,
+    });
+    await vi.advanceTimersByTimeAsync(2 * MINUTE_MS - 1);
+    expect(setState).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(setState).toHaveBeenCalledWith('2', '1', [
+      { name: 'locked', state: true },
+    ]);
+  });
+
+  it('relocks after 5 minutes when no delay is configured', async () => {
+    const setState = await unlock({ enableAutoLock: true });
+    await vi.advanceTimersByTimeAsync(5 * MINUTE_MS - 1);
+    expect(setState).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(setState).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['auto-lock is not enabled', {}],
+    ['the delay is 0', { enableAutoLock: true, autoLockDelayInMinutes: 0 }],
+  ])('does not relock when %s', async (_name, config) => {
+    const setState = await unlock(config);
+    await vi.advanceTimersByTimeAsync(60 * MINUTE_MS);
+    expect(setState).not.toHaveBeenCalled();
   });
 });

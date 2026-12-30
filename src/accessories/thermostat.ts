@@ -14,6 +14,7 @@ export class ThermostatAccessory {
   private readonly thermostatService: Service;
   private readonly fanService: Service;
   private _stateCache: Promise<DeviceAttribute[]> | null = null;
+  private _reportsOperatingState: boolean;
 
   private readonly state: {
     hubId: string;
@@ -61,6 +62,8 @@ export class ThermostatAccessory {
     const mode = (findStateByName(attrs, 'mode') as ThermostatMode) ?? 'off';
     const operatingState =
       (findStateByName(attrs, 'operating_state') as string) ?? 'idle';
+    this._reportsOperatingState =
+      findStateByName(attrs, 'operating_state') !== null;
     const currentTemp = findStateByName(attrs, 'current_temp') as
       string | number | null;
     const currentHumidity = findStateByName(attrs, 'current_humidity');
@@ -242,6 +245,8 @@ export class ThermostatAccessory {
     this.platform.log.debug(
       `Device ${this.state.deviceId} state changed: ${event.name}=${event.last_read_state}`
     );
+    // a cached read would hand HomeKit the state from before this event
+    this._stateCache = null;
     switch (event.name) {
       case 'fan_mode':
         this.handleFanModeChange(event);
@@ -268,6 +273,7 @@ export class ThermostatAccessory {
   }
 
   private handleOperatingStateChange(event: WSEvent) {
+    this._reportsOperatingState = true;
     const currentState = this.toCurrentHeatingCoolingStateFromOperatingState(
       event.last_read_state
     );
@@ -327,6 +333,7 @@ export class ThermostatAccessory {
       this.platform.api.hap.Characteristic.HeatingThresholdTemperature,
       heatingSetpoint
     );
+    this.pushTargetTemperature();
   }
 
   private handleCoolingSetpointChange(event: WSEvent) {
@@ -339,25 +346,45 @@ export class ThermostatAccessory {
       this.platform.api.hap.Characteristic.CoolingThresholdTemperature,
       coolingSetpoint
     );
+    this.pushTargetTemperature();
+  }
+
+  /** Same setpoint per mode as toTargetTemperatureCharacteristic. */
+  private pushTargetTemperature() {
+    const { OFF, COOL } =
+      this.platform.api.hap.Characteristic.TargetHeatingCoolingState;
+    const mode = this.state.heating_cooling_state.target;
+    const setpoint =
+      mode === OFF || mode === COOL
+        ? this.state.cooling_threshold_temperature.current
+        : this.state.heating_threshold_temperature.current;
+    this.state.target_temperature.current = setpoint;
+    this.thermostatService.updateCharacteristic(
+      this.platform.api.hap.Characteristic.TargetTemperature,
+      setpoint
+    );
   }
 
   private handleModeChange(event: WSEvent) {
     const targetMode = this.toTargetHeatingCoolingStateCharacteristic(
       event.last_read_state as ThermostatMode
     );
-    const currentMode = this.toCurrentHeatingCoolingStateCharacteristic(
-      event.last_read_state as ThermostatMode
-    );
     this.state.heating_cooling_state.target = targetMode;
-    this.state.heating_cooling_state.current = currentMode;
     this.thermostatService.updateCharacteristic(
       this.platform.api.hap.Characteristic.TargetHeatingCoolingState,
       targetMode
     );
-    this.thermostatService.updateCharacteristic(
-      this.platform.api.hap.Characteristic.CurrentHeatingCoolingState,
-      currentMode
-    );
+    this.pushTargetTemperature();
+    if (!this._reportsOperatingState) {
+      const currentMode = this.toCurrentHeatingCoolingStateCharacteristic(
+        event.last_read_state as ThermostatMode
+      );
+      this.state.heating_cooling_state.current = currentMode;
+      this.thermostatService.updateCharacteristic(
+        this.platform.api.hap.Characteristic.CurrentHeatingCoolingState,
+        currentMode
+      );
+    }
   }
 
   private handleFanModeChange(event: WSEvent) {
@@ -610,10 +637,12 @@ export class ThermostatAccessory {
         this.state.deviceId,
         newAttributes
       );
-    this.state.heating_cooling_state.current =
-      this.toTargetHeatingCoolingStateCharacteristic(
-        findStateByName(thermostatAttributes, 'mode') as ThermostatMode
-      );
+    if (!this._reportsOperatingState) {
+      this.state.heating_cooling_state.current =
+        this.toCurrentHeatingCoolingStateCharacteristic(
+          findStateByName(thermostatAttributes, 'mode') as ThermostatMode
+        );
+    }
   }
 
   /**

@@ -14,8 +14,8 @@ const Characteristic = {
   SerialNumber: 'SerialNumber',
   Name: 'Name',
   StatusActive: 'StatusActive',
-  CurrentHeatingCoolingState: 'CurrentHeatingCoolingState',
-  TargetHeatingCoolingState: 'TargetHeatingCoolingState',
+  CurrentHeatingCoolingState: { OFF: 0, HEAT: 1, COOL: 2 },
+  TargetHeatingCoolingState: { OFF: 0, HEAT: 1, COOL: 2, AUTO: 3 },
   CurrentTemperature: 'CurrentTemperature',
   TargetTemperature: 'TargetTemperature',
   TemperatureDisplayUnits: {
@@ -75,7 +75,10 @@ async function flushRejections() {
   }
 }
 
-function createHarness(getState: () => Promise<unknown>) {
+function createHarness(
+  getState: () => Promise<unknown>,
+  attributes = THERMOSTAT_ATTRIBUTES
+) {
   const log = {
     info: vi.fn(),
     warn: vi.fn(),
@@ -84,6 +87,8 @@ function createHarness(getState: () => Promise<unknown>) {
     success: vi.fn(),
     log: vi.fn(),
   };
+
+  const thermostatService = createServiceStub();
 
   const platform = {
     log,
@@ -103,14 +108,23 @@ function createHarness(getState: () => Promise<unknown>) {
         name: 'Thermostat',
         online: true,
         room: { hub_id: 675084 },
-        attributes: THERMOSTAT_ATTRIBUTES,
+        attributes,
       },
     },
-    getService: vi.fn(() => createServiceStub()),
+    getService: vi.fn((name: string) =>
+      name === Service.Thermostat ? thermostatService : createServiceStub()
+    ),
     addService: vi.fn(() => createServiceStub()),
   } as unknown as SmartRentAccessory;
 
-  return { platform, accessory, log };
+  const sendEvent = (name: string, last_read_state: string) => {
+    const handler = platform.smartRentApi.websocket.event['3636398'] as (
+      event: unknown
+    ) => void;
+    handler({ name, last_read_state });
+  };
+
+  return { platform, accessory, log, thermostatService, sendEvent };
 }
 
 describe('ThermostatAccessory state fetching', () => {
@@ -199,5 +213,108 @@ describe('ThermostatAccessory state fetching', () => {
 
     expect(calls).toBe(2);
     expect(value).toBe(19.4);
+  });
+});
+
+describe('ThermostatAccessory remote changes', () => {
+  const { CurrentHeatingCoolingState, TargetHeatingCoolingState } =
+    Characteristic;
+
+  function withStates(states: Record<string, string>) {
+    return THERMOSTAT_ATTRIBUTES.map(attr => ({
+      ...attr,
+      state: states[attr.name] ?? attr.state,
+    }));
+  }
+
+  function setup(attributes = THERMOSTAT_ATTRIBUTES) {
+    const harness = createHarness(async () => attributes, attributes);
+    const thermostat = new ThermostatAccessory(
+      harness.platform,
+      harness.accessory
+    );
+    return { ...harness, thermostat };
+  }
+
+  it.each([
+    ['cool', 'cooling_setpoint'],
+    ['off', 'cooling_setpoint'],
+    ['heat', 'heating_setpoint'],
+    ['aux_heat', 'heating_setpoint'],
+    ['auto', 'heating_setpoint'],
+  ])('in %s mode pushes a new %s as the target', (mode, setpoint) => {
+    const { thermostatService, sendEvent } = setup(withStates({ mode }));
+    sendEvent(setpoint, '75');
+    expect(thermostatService.updateCharacteristic).toHaveBeenCalledWith(
+      Characteristic.TargetTemperature,
+      23.9
+    );
+  });
+
+  it('does not push the setpoint the mode does not use', () => {
+    const { thermostatService, sendEvent } = setup();
+    sendEvent('heating_setpoint', '75');
+    expect(thermostatService.updateCharacteristic).not.toHaveBeenCalledWith(
+      Characteristic.TargetTemperature,
+      23.9
+    );
+  });
+
+  it('pushes the setpoint of the new mode when the mode changes', () => {
+    const { thermostatService, sendEvent } = setup();
+    sendEvent('mode', 'heat');
+    expect(thermostatService.updateCharacteristic).toHaveBeenCalledWith(
+      Characteristic.TargetTemperature,
+      21.1
+    );
+  });
+
+  it('reads fresh state after an event', async () => {
+    const { platform, sendEvent, thermostat } = setup();
+    await thermostat.handleTargetTemperatureGet();
+    sendEvent('cooling_setpoint', '75');
+    await thermostat.handleTargetTemperatureGet();
+    expect(platform.smartRentApi.getState).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays idle when the mode changes and nothing is running', () => {
+    const { thermostatService, sendEvent } = setup(
+      withStates({ mode: 'off', operating_state: 'idle' })
+    );
+    sendEvent('mode', 'heat');
+    expect(thermostatService.updateCharacteristic).toHaveBeenCalledWith(
+      TargetHeatingCoolingState,
+      TargetHeatingCoolingState.HEAT
+    );
+    expect(thermostatService.updateCharacteristic).not.toHaveBeenCalledWith(
+      CurrentHeatingCoolingState,
+      CurrentHeatingCoolingState.HEAT
+    );
+  });
+
+  it('uses the mode when the thermostat reports no operating state', () => {
+    const { thermostatService, sendEvent } = setup(
+      THERMOSTAT_ATTRIBUTES.filter(attr => attr.name !== 'operating_state')
+    );
+    sendEvent('mode', 'heat');
+    expect(thermostatService.updateCharacteristic).toHaveBeenCalledWith(
+      CurrentHeatingCoolingState,
+      CurrentHeatingCoolingState.HEAT
+    );
+  });
+
+  it('keeps the current state when HomeKit sets the mode', async () => {
+    const attributes = withStates({ mode: 'auto', operating_state: 'idle' });
+    const { platform, thermostat } = setup(attributes);
+    vi.mocked(platform.smartRentApi.setState).mockResolvedValue(attributes);
+    vi.mocked(platform.smartRentApi.getState).mockRejectedValue(
+      new Error('offline')
+    );
+    await thermostat.handleTargetHeatingCoolingStateSet(
+      TargetHeatingCoolingState.AUTO
+    );
+    expect(await thermostat.handleCurrentHeatingCoolingStateGet()).toBe(
+      CurrentHeatingCoolingState.OFF
+    );
   });
 });

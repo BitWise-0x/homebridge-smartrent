@@ -159,8 +159,6 @@ Requires Node.js 22.10.0+, 24.0.0+, or 26.0.0+ and Homebridge 1.8.0+ or 2.0.0+.
 | `temperatureUnit`         | string  | `fahrenheit`  | Temperature display unit for thermostats (`fahrenheit` or `celsius`)                                                                     |
 | `verboseLogging`          | boolean | `false`       | Enable verbose debug logging for troubleshooting                                                                                         |
 
-The Homebridge UI fills in the defaults. In a hand-written config, set each `enable…` option you want, and `autoLockDelayInMinutes` with `enableAutoLock`; a device type whose option is missing is off.
-
 <br>
 
 ## Development

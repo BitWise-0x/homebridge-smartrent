@@ -13,6 +13,7 @@ vi.mock('../lib/api.js', () => ({
 import { SmartRentPlatform } from '../platform.js';
 import type { API, Logger } from 'homebridge';
 import type { SmartRentPlatformConfig } from '../lib/config.js';
+import type { SmartRentAccessory } from '../accessories/index.js';
 
 /**
  * Device discovery runs once at launch today. These cover the rediscovery
@@ -111,11 +112,26 @@ const config = {
   enableLocks: true,
 } as SmartRentPlatformConfig;
 
+function cachedAccessory(id: number, displayName: string) {
+  return {
+    UUID: `uuid-${id}`,
+    displayName,
+    context: {},
+  } as unknown as SmartRentAccessory;
+}
+
 /** Platform with the API layer and accessory construction stubbed out. */
-function makePlatform(devices: unknown[]) {
+function makePlatform(
+  devices: unknown[],
+  overrides: Partial<SmartRentPlatformConfig> = {}
+) {
   const harness = makeApi();
   const log = makeLogger();
-  const platform = new SmartRentPlatform(log, config, harness.api);
+  const platform = new SmartRentPlatform(
+    log,
+    { ...config, ...overrides },
+    harness.api
+  );
 
   const discoverDevices = vi.fn().mockResolvedValue(devices);
   Object.defineProperty(platform, 'smartRentApi', {
@@ -298,6 +314,48 @@ describe('SmartRentPlatform device discovery', () => {
     await platform.discoverDevices();
 
     expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  it('registers a device type whose toggle is not in the config', async () => {
+    const { platform, harness } = makePlatform([makeDevice(1, 'Lamp')], {
+      enableSwitches: undefined,
+    });
+    await platform.discoverDevices();
+    expect(harness.registered).toHaveLength(1);
+  });
+
+  it('does not register a disabled device type', async () => {
+    const { platform, harness } = makePlatform([makeDevice(1, 'Lamp')], {
+      enableSwitches: false,
+    });
+    await platform.discoverDevices();
+    expect(harness.registered).toHaveLength(0);
+  });
+
+  it('unregisters only the cached accessories of a disabled type', async () => {
+    const { platform, harness } = makePlatform(
+      [makeDevice(1, 'Lamp'), makeDevice(2, 'Door', 'entry_control')],
+      { enableSwitches: false }
+    );
+    const lamp = cachedAccessory(1, 'Lamp');
+    const door = cachedAccessory(2, 'Door');
+    platform.configureAccessory(lamp);
+    platform.configureAccessory(door);
+    await platform.discoverDevices();
+    expect(harness.unregistered).toEqual([lamp]);
+    expect(platform.accessories).toEqual([door]);
+  });
+
+  // Without its leak or motion attribute a sensor cannot be matched to a
+  // toggle, and unregistering it would lose its room and automations.
+  it('keeps a cached sensor that reports no known attribute', async () => {
+    const { platform, harness } = makePlatform(
+      [makeDevice(1, 'Sensor', 'sensor_notification')],
+      { enableLeakSensors: false }
+    );
+    platform.configureAccessory(cachedAccessory(1, 'Sensor'));
+    await platform.discoverDevices();
+    expect(harness.unregistered).toHaveLength(0);
   });
 
   it('rediscovers devices on an interval', async () => {

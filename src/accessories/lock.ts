@@ -254,18 +254,19 @@ export class LockAccessory {
   }
 
   private scheduleAutoLock(value: CharacteristicValue) {
+    const delayInMinutes = this.platform.config.autoLockDelayInMinutes ?? 5;
     if (
       value ===
         this.platform.api.hap.Characteristic.LockTargetState.UNSECURED &&
       this.platform.config.enableAutoLock &&
-      this.platform.config.autoLockDelayInMinutes
+      delayInMinutes
     ) {
       if (this.timerSet) {
         return;
       }
       this.platform.log.debug(
         'Lock is unlocked, starting timer to relock in ',
-        this.platform.config.autoLockDelayInMinutes,
+        delayInMinutes,
         ' minutes'
       );
       this.timerSet = true;
@@ -280,7 +281,7 @@ export class LockAccessory {
             this.timerSet = false;
           }
         },
-        this.platform.config.autoLockDelayInMinutes * 60 * 1000
+        delayInMinutes * 60 * 1000
       );
     } else if (this.timer) {
       this.platform.log.debug('Lock is locked, clearing timer');
