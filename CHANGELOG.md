@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.19](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.18...v3.0.19) (2026-12-30)
+
+### Bug Fixes
+
+* re-read device state after a reconnect and keep auto-lock running ([11e72e9](https://github.com/BitWise-0x/homebridge-smartrent/commit/11e72e9b8f247ce60bce65790a6f1f74b4a47961))
+
 ## [3.0.19-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.18...v3.0.19-beta.1) (2026-12-30)
 
 ### Bug Fixes
