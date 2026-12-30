@@ -99,11 +99,12 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
     this.accessories.push(accessory);
   }
 
+  /** Returns false when the config disables the device's type. */
   private _initAccessory(
     uuid: string,
     device: DeviceDataUnion,
     accessory?: SmartRentAccessory
-  ) {
+  ): boolean {
     // create the accessory handler for the restored accessory
     // this is imported from `platformAccessory.ts`
     let Accessory: AccessoryConstructor;
@@ -122,7 +123,7 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
             'https://github.com/BitWise-0x/homebridge-smartrent/issues'
         );
       }
-      return;
+      return true;
     }
     const attributeNames = device.attributes.map(attr => {
       return attr.name;
@@ -130,29 +131,42 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
     if (
       type === 'sensor_notification' &&
       attributeNames.includes('leak') &&
-      this.config.enableLeakSensors
+      this.config.enableLeakSensors !== false
     ) {
       Accessory = LeakSensorAccessory;
     } else if (
       type === 'sensor_notification' &&
       attributeNames.includes('motion_binary') &&
-      this.config.enableMotionSensors
+      this.config.enableMotionSensors !== false
     ) {
       Accessory = MotionSensorAccessory;
-    } else if (type === 'entry_control' && this.config.enableLocks) {
+    } else if (type === 'entry_control' && this.config.enableLocks !== false) {
       Accessory = LockAccessory;
-    } else if (type === 'switch_binary' && this.config.enableSwitches) {
+    } else if (
+      type === 'switch_binary' &&
+      this.config.enableSwitches !== false
+    ) {
       Accessory = SwitchAccessory;
-    } else if (type === 'thermostat' && this.config.enableThermostats) {
+    } else if (
+      type === 'thermostat' &&
+      this.config.enableThermostats !== false
+    ) {
       Accessory = ThermostatAccessory;
     } else if (
       type === 'switch_multilevel' &&
-      this.config.enableSwitchMultiLevels
+      this.config.enableSwitchMultiLevels !== false
     ) {
       Accessory = SwitchMultilevelAccessory;
+    } else if (
+      type === 'sensor_notification' &&
+      !attributeNames.includes('leak') &&
+      !attributeNames.includes('motion_binary')
+    ) {
+      this.log.info(`No leak or motion attribute on sensor: ${device.name}`);
+      return true;
     } else {
       this.log.info(`Disabled device type: ${device.type}`);
-      return;
+      return false;
     }
 
     // Create the accessory if it doesn't already exist
@@ -198,6 +212,7 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
         accessory,
       ]);
     }
+    return true;
   }
 
   /**
@@ -291,7 +306,8 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
     });
 
     // loop over the discovered devices and register each one if it has not already been registered
-    const uuids = devices.map(device => {
+    const activeUUIDs = new Set<string>();
+    for (const device of devices) {
       // generate a unique id for the accessory this should be generated from
       // something globally unique, but constant, for example, the device serial
       // number or MAC address
@@ -301,12 +317,12 @@ export class SmartRentPlatform implements DynamicPlatformPlugin {
       const existingAccessory = this.accessories.find(
         accessory => accessory.UUID === uuid
       );
-      this._initAccessory(uuid, device, existingAccessory);
-      return uuid;
-    });
+      if (this._initAccessory(uuid, device, existingAccessory)) {
+        activeUUIDs.add(uuid);
+      }
+    }
 
-    // remove platform accessories when no longer present
-    const activeUUIDs = new Set(uuids);
+    // remove platform accessories when no longer present or disabled by type
     this.accessories = this.accessories.filter(existingAccessory => {
       if (!activeUUIDs.has(existingAccessory.UUID)) {
         this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [

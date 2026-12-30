@@ -22,7 +22,7 @@
         "type": "string"
       },
       "tfaSecret": {
-        "title": "Two-factor authentication code",
+        "title": "Two-factor authentication secret",
         "type": "string",
         "pattern": "^[A-Z0-9]{32}$",
         "minLength": 32,

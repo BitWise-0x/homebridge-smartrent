@@ -97,7 +97,7 @@ graph TD
 - **Two-factor authentication**: Full TOTP support for secured SmartRent accounts
 - **Auto-lock**: Configurable timer to automatically re-lock after unlocking
 - **Automatic discovery**: Devices added or removed in the SmartRent app appear in or leave HomeKit within 15 minutes, without a restart
-- **Per-device toggles**: Enable or disable any device type independently via config
+- **Per-type toggles**: Enable or disable each device type via config, or exclude single devices by ID
 
 <br>
 
@@ -105,7 +105,7 @@ graph TD
 
 Requires Node.js 22.10.0+, 24.0.0+, or 26.0.0+ and Homebridge 1.8.0+ or 2.0.0+.
 
-[Install Homebridge](https://github.com/homebridge/homebridge/wiki), add it to [Apple Home](https://github.com/homebridge/homebridge/blob/main/README.md#adding-homebridge-to-ios), then install and configure Homebridge SmartRent.
+[Install Homebridge](https://github.com/homebridge/homebridge/wiki), add it to [Apple Home](https://github.com/homebridge/homebridge/blob/latest/README.md#adding-homebridge-to-ios), then install and configure Homebridge SmartRent.
 
 ### Recommended
 
@@ -113,7 +113,7 @@ Requires Node.js 22.10.0+, 24.0.0+, or 26.0.0+ and Homebridge 1.8.0+ or 2.0.0+.
 
 2. Open the Plugins tab, search for `homebridge-smartrent`, and install the plugin.
 
-3. Log in to SmartRent through the settings panel, and optionally set your unit name.
+3. Enter your SmartRent email and password in the settings panel, and optionally your unit name. Save and restart Homebridge.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/BitWise-0x/homebridge-smartrent/main/homebridge-ui/public/screenshot1.png?v=4" width="400" alt="Plugin settings screenshot" />
@@ -165,7 +165,8 @@ Requires Node.js 22.10.0+, 24.0.0+, or 26.0.0+ and Homebridge 1.8.0+ or 2.0.0+.
 
 ### Prerequisites
 
-- Node.js 22.10.0+, 24.0.0+, or 26.0.0+
+- Node.js 22.22.1+, 24.0.0+, or 26.0.0+
+- npm 11+
 - Homebridge 1.8.0+ or 2.0.0+
 
 ### Setup
@@ -184,7 +185,7 @@ Automatically recompiles and restarts Homebridge on source changes:
 npm run watch
 ```
 
-This runs a local Homebridge instance in debug mode with the config at `./test/hbConfig/config.json`, copied from `config-template.json` on first run; add your SmartRent email and password to its platform block. The template serves the Homebridge UI on port 8581 without a login. The setup script uses BSD `sed`, so it runs on macOS. Stop any other Homebridge instances first to avoid port conflicts. The watch behavior can be adjusted in [`nodemon.json`](./nodemon.json).
+This runs a local Homebridge instance in debug mode with the config at `./test/hbConfig/config.json`. Create that file first, with your SmartRent email and password in its platform block. Output goes to `./test/hbConfig/homebridge.log`. The setup script uses BSD `sed`, so it runs on macOS. Stop any other Homebridge instances first to avoid port conflicts. The watch behavior can be adjusted in [`nodemon.json`](./nodemon.json).
 
 ### Linting & Formatting
 
@@ -217,7 +218,13 @@ Commits must follow [Conventional Commits](https://www.conventionalcommits.org/e
 
 SmartRent lists the unit without a hub, so there are no devices to add. Check that the hub shows online in the SmartRent app.
 
+### Log says `Failed to authenticate with SmartRent`
+
+Correct the email, password or two-factor secret and restart Homebridge.
+
 ### A device is missing or behaves oddly
+
+`Disabled device type: …` in the log means that type is turned off in the config, and `reports an unsupported type` means the plugin does not support the device.
 
 Turn on `verboseLogging` and restart. The startup log lists each device as `Device found: name (id, type)` with its attributes; include those lines in an issue.
 
