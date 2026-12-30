@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.17-beta.2](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.17-beta.1...v3.0.17-beta.2) (2026-12-30)
+
+### Bug Fixes
+
+* **thermostat:** set the cooling setpoint while off ([ed5fe3a](https://github.com/BitWise-0x/homebridge-smartrent/commit/ed5fe3a3ad16f734f38c6e9c662e7119aa1c808c))
+
 ## [3.0.17-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.16...v3.0.17-beta.1) (2026-12-30)
 
 ### Bug Fixes
