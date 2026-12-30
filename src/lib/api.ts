@@ -182,6 +182,22 @@ export class SmartRentApi {
     deviceId: string,
     attributes: Array<DeviceAttribute>
   ) {
+    const endWrite = this.websocket.beginWrite(deviceId, attributes);
+    let succeeded = false;
+    try {
+      const state = await this._patchState<Device>(hubId, deviceId, attributes);
+      succeeded = true;
+      return state;
+    } finally {
+      endWrite(succeeded);
+    }
+  }
+
+  private async _patchState<Device extends BaseDeviceResponse>(
+    hubId: string,
+    deviceId: string,
+    attributes: Array<DeviceAttribute>
+  ) {
     const normalizedAttributes = attributes.map(attribute => {
       if (
         typeof attribute.state === 'boolean' ||

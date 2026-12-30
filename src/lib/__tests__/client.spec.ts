@@ -1,5 +1,5 @@
 import { inspect } from 'node:util';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 // Mock all external dependencies before imports
 
@@ -41,6 +41,7 @@ vi.mock('ws', () => {
 
 import axios from 'axios';
 import { SmartRentApiClient, SmartRentWebsocketClient } from '../client.js';
+import type { DeviceDataUnion } from '../../devices/index.js';
 
 function createMockPlatform() {
   return {
@@ -58,6 +59,7 @@ function createMockPlatform() {
       error: vi.fn(),
       debug: vi.fn(),
     },
+    refreshState: vi.fn().mockResolvedValue(true),
   } as unknown;
 }
 
@@ -660,6 +662,230 @@ describe('SmartRentWebsocketClient', () => {
       );
 
       vi.useRealTimers();
+    });
+  });
+
+  describe('state fetched over REST', () => {
+    function lock(locked: string | null | undefined) {
+      return {
+        id: 7,
+        attributes: [
+          { name: 'locked', state: locked },
+          { name: 'notifications', state: 'Lock jammed' },
+        ],
+      } as unknown as DeviceDataUnion;
+    }
+
+    async function setup() {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      const internals = wsClient as unknown as {
+        wsClient: Promise<unknown>;
+        _handleWsMessage: (msg: { data: string }) => void;
+      };
+      internals.wsClient = Promise.resolve({ readyState: 1, send: vi.fn() });
+      await wsClient.subscribeDevice(7);
+      const handler = vi.fn();
+      (wsClient.event as Record<string, unknown>)['7'] = handler;
+      const sendEvent = (name: string, last_read_state: string) =>
+        internals._handleWsMessage({
+          data: JSON.stringify([
+            null,
+            null,
+            'devices:7',
+            'attribute_state',
+            { name, last_read_state },
+          ]),
+        });
+      return { wsClient, handler, sendEvent };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    // A repeated notification would report a cleared jam again.
+    it('reaches the device handler as events, without notifications', async () => {
+      const { wsClient, handler } = await setup();
+      wsClient.applyFetchedState(lock('false'), Date.now());
+      expect(handler.mock.calls).toEqual([
+        [{ name: 'locked', last_read_state: 'false' }],
+      ]);
+    });
+
+    it.each([null, undefined, ''])('skips the value %j', async state => {
+      const { wsClient, handler } = await setup();
+      wsClient.applyFetchedState(lock(state), Date.now());
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('ignores a device no accessory listens to', () => {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      expect(() =>
+        wsClient.applyFetchedState(lock('false'), Date.now())
+      ).not.toThrow();
+    });
+
+    // The server can answer with the state from before the event.
+    it('holds fetched state back after an event, then fetches again', async () => {
+      const { wsClient, handler, sendEvent } = await setup();
+      sendEvent('locked', 'false');
+      handler.mockClear();
+      await vi.advanceTimersByTimeAsync(100);
+      wsClient.applyFetchedState(lock('true'), Date.now());
+      expect(handler).not.toHaveBeenCalled();
+      expect(platform.refreshState).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(31000);
+      expect(platform.refreshState).toHaveBeenCalledTimes(1);
+      wsClient.applyFetchedState(lock('true'), Date.now());
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    // A write that times out may still have reached the device.
+    it.each([
+      [false, 1],
+      [true, 0],
+    ])('after a write (success %s) fetches %i times', async (ok, times) => {
+      const { wsClient } = await setup();
+      wsClient.beginWrite('7', [{ name: 'locked', state: false }])(ok);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(platform.refreshState).toHaveBeenCalledTimes(times);
+    });
+
+    it('holds fetched state back during a write and after it', async () => {
+      const { wsClient, handler, sendEvent } = await setup();
+      const endWrite = wsClient.beginWrite('7', [
+        { name: 'locked', state: false },
+      ]);
+      // the confirming event must not end the hold
+      sendEvent('locked', 'false');
+      handler.mockClear();
+      await vi.advanceTimersByTimeAsync(40000);
+      wsClient.applyFetchedState(lock('true'), Date.now());
+      endWrite(true);
+      await vi.advanceTimersByTimeAsync(29000);
+      wsClient.applyFetchedState(lock('true'), Date.now());
+      expect(handler).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      wsClient.applyFetchedState(lock('true'), Date.now());
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('state refresh after a gap', () => {
+    function setup() {
+      const wsClient = new SmartRentWebsocketClient(platform);
+      const internals = wsClient as unknown as {
+        wsClient: Promise<unknown>;
+        _handleWsOpen: (ws: unknown) => void;
+        _handleWsMessage: (msg: { data: string; target?: unknown }) => void;
+        _stopHeartbeat: () => void;
+      };
+      const ws = { readyState: 1, send: vi.fn() };
+      internals.wsClient = Promise.resolve(ws);
+      return { wsClient, internals, ws, refreshState: platform.refreshState };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('does not run on the first connection', async () => {
+      const { internals, ws, refreshState } = setup();
+      internals._handleWsOpen(ws);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(refreshState).not.toHaveBeenCalled();
+      internals._stopHeartbeat();
+    });
+
+    it('runs once after a reconnect', async () => {
+      const { wsClient, internals, ws, refreshState } = setup();
+      await wsClient.subscribeDevice(1);
+      await wsClient.subscribeDevice(2);
+      internals._handleWsOpen(ws);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(refreshState).toHaveBeenCalledTimes(1);
+      internals._stopHeartbeat();
+    });
+
+    it('runs once after the server closes several channels', async () => {
+      const { wsClient, internals, ws, refreshState } = setup();
+      for (const id of [1, 2]) {
+        await wsClient.subscribeDevice(id);
+        internals._handleWsMessage({
+          data: JSON.stringify([null, null, `devices:${id}`, 'phx_close', {}]),
+          target: ws,
+        });
+      }
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(refreshState).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(20000);
+      expect(refreshState).toHaveBeenCalledTimes(1);
+    });
+
+    it('runs at most every 30 seconds when connections flap', async () => {
+      const { wsClient, internals, ws, refreshState } = setup();
+      await wsClient.subscribeDevice(1);
+      for (let i = 0; i < 12; i++) {
+        internals._handleWsOpen(ws);
+        await vi.advanceTimersByTimeAsync(5000);
+      }
+      expect(refreshState).toHaveBeenCalledTimes(2);
+      internals._stopHeartbeat();
+    });
+
+    it('retries a failed refresh, then leaves it to the next discovery', async () => {
+      const { wsClient, internals, ws, refreshState } = setup();
+      refreshState.mockResolvedValue(false);
+      await wsClient.subscribeDevice(1);
+      internals._handleWsOpen(ws);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      expect(refreshState).toHaveBeenCalledTimes(6);
+      internals._stopHeartbeat();
+    });
+
+    it('allows the full number of retries again after a success', async () => {
+      const { wsClient, internals, ws, refreshState } = setup();
+      await wsClient.subscribeDevice(1);
+      for (let i = 0; i < 4; i++) refreshState.mockResolvedValueOnce(false);
+      internals._handleWsOpen(ws);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      expect(refreshState).toHaveBeenCalledTimes(5);
+
+      refreshState.mockResolvedValue(false);
+      internals._handleWsOpen(ws);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      expect(refreshState).toHaveBeenCalledTimes(11);
+      internals._stopHeartbeat();
+    });
+
+    it('is not postponed by a later request', async () => {
+      const { wsClient, internals, ws, refreshState } = setup();
+      await wsClient.subscribeDevice(1);
+      internals._handleWsOpen(ws);
+      await vi.advanceTimersByTimeAsync(900);
+      internals._handleWsOpen(ws);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(refreshState).toHaveBeenCalledTimes(1);
+      internals._stopHeartbeat();
+    });
+
+    it('does not run after a shutdown', async () => {
+      const { wsClient, internals, ws, refreshState } = setup();
+      await wsClient.subscribeDevice(1);
+      internals._handleWsOpen(ws);
+      wsClient.stopRefresh();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(refreshState).not.toHaveBeenCalled();
+      internals._stopHeartbeat();
     });
   });
 

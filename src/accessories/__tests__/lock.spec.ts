@@ -3,6 +3,7 @@ import { LockAccessory } from '../lock.js';
 import type { SmartRentPlatform } from '../../platform.js';
 import type { SmartRentPlatformConfig } from '../../lib/config.js';
 import type { SmartRentAccessory } from '../index.js';
+import type { WSEvent } from '../../lib/client.js';
 
 /**
  * Auto-lock runs against the real LockAccessory with a stubbed Homebridge API.
@@ -174,10 +175,14 @@ describe('LockAccessory auto-lock', () => {
     return stub;
   }
 
-  async function unlock(config: Partial<SmartRentPlatformConfig>) {
-    const setState = vi.fn(async () => []);
+  function createLock(
+    config: Partial<SmartRentPlatformConfig>,
+    locked: string | null = 'true'
+  ) {
+    const setState = vi.fn(async (): Promise<unknown[]> => []);
+    const warn = vi.fn();
     const platform = {
-      log: { info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      log: { info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() },
       config,
       api: {
         hap: {
@@ -198,13 +203,19 @@ describe('LockAccessory auto-lock', () => {
           online: true,
           battery_level: 90,
           room: { hub_id: 2 },
-          attributes: [{ name: 'locked', state: 'true' }],
+          attributes: [{ name: 'locked', state: locked }],
         },
       },
       getService: vi.fn(() => createServiceStub()),
     } as unknown as SmartRentAccessory;
 
+    platform.accessories = [accessory];
     const lock = new LockAccessory(platform, accessory);
+    return { lock, platform, setState, warn };
+  }
+
+  async function unlock(config: Partial<SmartRentPlatformConfig>) {
+    const { lock, setState } = createLock(config);
     await lock.handleLockTargetStateSet(LockTargetState.UNSECURED);
     setState.mockClear();
     return setState;
@@ -221,6 +232,139 @@ describe('LockAccessory auto-lock', () => {
     expect(setState).toHaveBeenCalledWith('2', '1', [
       { name: 'locked', state: true },
     ]);
+  });
+
+  it('relocks a door that is unlocked when Homebridge starts', async () => {
+    const { setState } = createLock(
+      { enableAutoLock: true, autoLockDelayInMinutes: 2 },
+      'false'
+    );
+    await vi.advanceTimersByTimeAsync(2 * MINUTE_MS - 1);
+    expect(setState).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(setState).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a locked door alone when Homebridge starts', async () => {
+    const { setState } = createLock({ enableAutoLock: true });
+    await vi.advanceTimersByTimeAsync(60 * MINUTE_MS);
+    expect(setState).not.toHaveBeenCalled();
+  });
+
+  it.each([null, ''])(
+    'does not relock at start when the state is %j',
+    async state => {
+      const { setState } = createLock({ enableAutoLock: true }, state);
+      await vi.advanceTimersByTimeAsync(60 * MINUTE_MS);
+      expect(setState).not.toHaveBeenCalled();
+    }
+  );
+
+  const report = (lock: LockAccessory, last_read_state: string) =>
+    lock.handleLockEvent({ name: 'locked', last_read_state } as WSEvent);
+
+  it('tries a failed relock again, up to 3 times', async () => {
+    const { lock, setState, warn } = createLock({ enableAutoLock: true });
+    setState.mockRejectedValue(new Error('offline'));
+    await report(lock, 'false');
+    await vi.advanceTimersByTimeAsync(60 * MINUTE_MS);
+    expect(setState).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops when the lock keeps reporting unlocked', async () => {
+    const { lock, setState } = createLock({ enableAutoLock: true });
+    for (let i = 0; i < 10; i++) {
+      await report(lock, 'false');
+      await vi.advanceTimersByTimeAsync(15 * MINUTE_MS);
+    }
+    expect(setState).toHaveBeenCalledTimes(3);
+  });
+
+  it('starts over once the lock reports locked', async () => {
+    const { lock, setState } = createLock({ enableAutoLock: true });
+    for (let i = 0; i < 6; i++) {
+      await report(lock, 'false');
+      await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+      await report(lock, 'true');
+    }
+    expect(setState).toHaveBeenCalledTimes(6);
+  });
+
+  function deferred() {
+    let resolve: (value: unknown[]) => void = () => {};
+    let reject: (error: Error) => void = () => {};
+    const promise = new Promise<unknown[]>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it('does not lock a door removed while a relock was failing', async () => {
+    const { lock, platform, setState } = createLock({ enableAutoLock: true });
+    const reply = deferred();
+    setState.mockReturnValue(reply.promise);
+    await report(lock, 'false');
+    await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+    platform.accessories = [];
+    lock.dispose();
+    reply.reject(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(60 * MINUTE_MS);
+    expect(setState).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps one timer when the door is used while a relock fails', async () => {
+    const { lock, setState } = createLock({ enableAutoLock: true });
+    const reply = deferred();
+    setState.mockReturnValueOnce(reply.promise);
+    await report(lock, 'false');
+    await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+    await report(lock, 'true');
+    await report(lock, 'false');
+    reply.reject(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(MINUTE_MS);
+    await report(lock, 'true');
+    await vi.advanceTimersByTimeAsync(60 * MINUTE_MS);
+    expect(setState).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'HomeKit',
+      (lock: LockAccessory) =>
+        lock.handleLockTargetStateSet(LockTargetState.UNSECURED),
+      3,
+    ],
+    ['hand', (lock: LockAccessory) => report(lock, 'false'), 2],
+  ])(
+    'relocks a door unlocked by %s before a late relock reply',
+    async (_name, unlockDoor, commands) => {
+      const { lock, setState } = createLock({ enableAutoLock: true });
+      const reply = deferred();
+      setState.mockReturnValueOnce(reply.promise);
+      await report(lock, 'false');
+      await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+      await unlockDoor(lock);
+      reply.resolve([]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await lock.handleLockCurrentStateGet()).toBe(
+        LockTargetState.UNSECURED
+      );
+      await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+      expect(setState).toHaveBeenCalledTimes(commands);
+    }
+  );
+
+  it('starts over after an unlock from HomeKit', async () => {
+    const { lock, setState } = createLock({ enableAutoLock: true });
+    setState.mockRejectedValue(new Error('offline'));
+    await report(lock, 'false');
+    await vi.advanceTimersByTimeAsync(60 * MINUTE_MS);
+    setState.mockReset().mockResolvedValue([]);
+    await lock.handleLockTargetStateSet(LockTargetState.UNSECURED);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+    expect(setState).toHaveBeenCalledTimes(2);
   });
 
   it('relocks after 5 minutes when no delay is configured', async () => {

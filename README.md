@@ -95,7 +95,7 @@ graph TD
 - **Battery monitoring**: Battery level and low-battery alerts for locks and leak sensors
 - **Device online/offline status**: Reports device reachability for all device types
 - **Two-factor authentication**: Full TOTP support for secured SmartRent accounts
-- **Auto-lock**: Configurable timer to automatically re-lock after unlocking
+- **Auto-lock**: Configurable timer to automatically re-lock after unlocking, or after a restart that finds the door unlocked. It stops after 3 attempts if the door stays unlocked
 - **Automatic discovery**: Devices added or removed in the SmartRent app appear in or leave HomeKit within 15 minutes, without a restart
 - **Per-type toggles**: Enable or disable each device type via config, or exclude single devices by ID
 

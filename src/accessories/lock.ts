@@ -5,6 +5,9 @@ import { LockData } from '../devices/lock.js';
 import { WSEvent } from '../lib/client.js';
 import { findStateByName, formatError } from '../lib/utils.js';
 
+/** Auto-lock commands sent before giving up on a lock that stays unlocked. */
+const MAX_RELOCKS = 3;
+
 /**
  * Lock Accessory
  * An instance of this class is created for each accessory the platform registers
@@ -14,7 +17,11 @@ export class LockAccessory {
   private readonly service: Service;
   private readonly battery: Service;
   private timer?: NodeJS.Timeout;
-  private timerSet: boolean = false;
+  // Auto-lock commands since the lock last reported locked or HomeKit set it.
+  private _relocks = 0;
+  // Bumped by each command and unlock report, so a late reply to an older
+  // command cannot mark an open door locked.
+  private _revision = 0;
   private _batteryDataCache: Promise<LockData> | null = null;
   private _cachedBatteryLevel: number;
 
@@ -106,6 +113,11 @@ export class LockAccessory {
     // subscribe to the lock state change event
     this.platform.smartRentApi.websocket.event[this.state.deviceId] =
       this.handleLockEvent.bind(this);
+
+    // a restart drops the timer of a door left unlocked
+    if (initialLocked === 'false' || initialLocked === false) {
+      this.scheduleAutoLock(initialValue);
+    }
   }
 
   private _getBatteryData(): Promise<LockData> {
@@ -199,6 +211,11 @@ export class LockAccessory {
    * Handle requests to set the "Lock Target State" characteristic
    */
   async handleLockTargetStateSet(value: CharacteristicValue) {
+    this._relocks = 0;
+    await this._setLocked(value);
+  }
+
+  private async _setLocked(value: CharacteristicValue) {
     const deviceName = this.accessory.context.device.name;
     const targetState =
       value === this.platform.api.hap.Characteristic.LockTargetState.SECURED
@@ -206,6 +223,8 @@ export class LockAccessory {
         : 'UNLOCK';
 
     this.platform.log.info(`Setting "${deviceName}" to ${targetState}`);
+
+    const revision = ++this._revision;
 
     try {
       this.state.locked.target = value;
@@ -216,6 +235,13 @@ export class LockAccessory {
         this.state.deviceId,
         attributes
       );
+
+      this.platform.log.info(
+        `Successfully set "${deviceName}" to ${targetState}`
+      );
+      if (revision !== this._revision) {
+        return;
+      }
 
       // Update current state to match target after successful API call
       const currentStateValue = value
@@ -228,9 +254,6 @@ export class LockAccessory {
       );
 
       this.scheduleAutoLock(value);
-      this.platform.log.info(
-        `Successfully set "${deviceName}" to ${targetState}`
-      );
     } catch (error) {
       this.platform.log.error(
         `Failed to set "${deviceName}" to ${targetState}:`,
@@ -246,47 +269,59 @@ export class LockAccessory {
    * user has just removed, then writes to a detached service.
    */
   dispose(): void {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = undefined;
-      this.timerSet = false;
-    }
+    clearTimeout(this.timer);
+    this.timer = undefined;
   }
 
   private scheduleAutoLock(value: CharacteristicValue) {
     const delayInMinutes = this.platform.config.autoLockDelayInMinutes ?? 5;
     if (
-      value ===
-        this.platform.api.hap.Characteristic.LockTargetState.UNSECURED &&
-      this.platform.config.enableAutoLock &&
-      delayInMinutes
+      value !==
+        this.platform.api.hap.Characteristic.LockTargetState.UNSECURED ||
+      !this.platform.config.enableAutoLock ||
+      !delayInMinutes
     ) {
-      if (this.timerSet) {
-        return;
+      if (this.timer) {
+        this.platform.log.debug('Lock is locked, clearing timer');
+        this.dispose();
       }
-      this.platform.log.debug(
-        'Lock is unlocked, starting timer to relock in ',
-        delayInMinutes,
-        ' minutes'
+      return;
+    }
+    if (this.timer || this._relocks > MAX_RELOCKS) {
+      return;
+    }
+    if (this._relocks === MAX_RELOCKS) {
+      this._relocks++;
+      this.platform.log.warn(
+        `"${this.accessory.context.device.name}" did not report locked after ${MAX_RELOCKS} auto-lock attempts, giving up until it does`
       );
-      this.timerSet = true;
-      this.timer = setTimeout(
-        async () => {
-          try {
-            this.platform.log.debug('Relocking lock');
-            await this.handleLockTargetStateSet(true);
-          } catch (error) {
-            this.platform.log.error('Auto-lock failed:', formatError(error));
-          } finally {
-            this.timerSet = false;
-          }
-        },
-        delayInMinutes * 60 * 1000
+      return;
+    }
+    this.platform.log.debug(
+      'Lock is unlocked, starting timer to relock in ',
+      delayInMinutes,
+      ' minutes'
+    );
+    this.timer = setTimeout(() => this._relock(), delayInMinutes * 60 * 1000);
+  }
+
+  private async _relock() {
+    this.timer = undefined;
+    const inHomeKit = this.platform.accessories.some(
+      accessory => accessory.UUID === this.accessory.UUID
+    );
+    if (!inHomeKit) {
+      return;
+    }
+    this._relocks++;
+    try {
+      this.platform.log.debug('Relocking lock');
+      await this._setLocked(
+        this.platform.api.hap.Characteristic.LockTargetState.SECURED
       );
-    } else if (this.timer) {
-      this.platform.log.debug('Lock is locked, clearing timer');
-      clearTimeout(this.timer);
-      this.timerSet = false;
+    } catch (error) {
+      this.platform.log.error('Auto-lock failed:', formatError(error));
+      this.scheduleAutoLock(this.state.locked.current);
     }
   }
 
@@ -314,6 +349,14 @@ export class LockAccessory {
     const previousCurrent = this.state.locked.current;
     this.state.locked.current = currentValue;
     this.state.locked.target = currentValue;
+    if (
+      currentValue ===
+      this.platform.api.hap.Characteristic.LockTargetState.SECURED
+    ) {
+      this._relocks = 0;
+    } else {
+      this._revision++;
+    }
 
     if (previousCurrent !== currentValue) {
       this.service.updateCharacteristic(
@@ -324,8 +367,8 @@ export class LockAccessory {
         this.platform.api.hap.Characteristic.LockTargetState,
         currentValue
       );
-      this.scheduleAutoLock(currentValue);
     }
+    this.scheduleAutoLock(currentValue);
   }
 
   private handleNotificationEvent(event: WSEvent) {

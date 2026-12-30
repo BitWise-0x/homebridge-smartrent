@@ -6,7 +6,7 @@ vi.mock('../lib/api.js', () => ({
     discoverDevices = vi.fn().mockResolvedValue([]);
     connect = vi.fn().mockResolvedValue(undefined);
     client = { getAccessToken: vi.fn().mockResolvedValue('token') };
-    websocket = { subscribeDevice: vi.fn() };
+    websocket = { subscribeDevice: vi.fn(), applyFetchedState: vi.fn() };
   },
 }));
 
@@ -45,10 +45,12 @@ function makeApi(): {
   registered: unknown[];
   unregistered: unknown[];
   launch: () => Promise<void>;
+  shutdown: () => unknown;
 } {
   const registered: unknown[] = [];
   const unregistered: unknown[] = [];
   let launchCb: () => Promise<void> = async () => {};
+  let shutdownCb: () => unknown = () => {};
 
   class FakeAccessory {
     displayName: string;
@@ -86,6 +88,8 @@ function makeApi(): {
     on: (event: string, cb: () => Promise<void>) => {
       if (event === 'didFinishLaunching') {
         launchCb = cb;
+      } else if (event === 'shutdown') {
+        shutdownCb = cb;
       }
     },
     registerPlatformAccessories: (_p: string, _n: string, accs: unknown[]) => {
@@ -101,7 +105,13 @@ function makeApi(): {
     updatePlatformAccessories: () => undefined,
   } as unknown as API;
 
-  return { api, registered, unregistered, launch: () => launchCb() };
+  return {
+    api,
+    registered,
+    unregistered,
+    launch: () => launchCb(),
+    shutdown: () => shutdownCb(),
+  };
 }
 
 const config = {
@@ -134,12 +144,14 @@ function makePlatform(
   );
 
   const discoverDevices = vi.fn().mockResolvedValue(devices);
+  const applyFetchedState = vi.fn();
+  const stopRefresh = vi.fn();
   Object.defineProperty(platform, 'smartRentApi', {
     value: {
       discoverDevices,
       connect: vi.fn().mockResolvedValue(undefined),
       client: { getAccessToken: vi.fn().mockResolvedValue('token') },
-      websocket: { subscribeDevice: vi.fn() },
+      websocket: { subscribeDevice: vi.fn(), applyFetchedState, stopRefresh },
     },
     writable: true,
   });
@@ -152,7 +164,15 @@ function makePlatform(
     writable: true,
   });
 
-  return { platform, harness, log, discoverDevices, build };
+  return {
+    platform,
+    harness,
+    log,
+    discoverDevices,
+    applyFetchedState,
+    stopRefresh,
+    build,
+  };
 }
 
 describe('SmartRentPlatform device discovery', () => {
@@ -358,6 +378,65 @@ describe('SmartRentPlatform device discovery', () => {
     expect(harness.unregistered).toHaveLength(0);
   });
 
+  it('applies the fetched state to accessories that already run', async () => {
+    const lamp = makeDevice(1, 'Lamp');
+    const { platform, applyFetchedState, discoverDevices } = makePlatform([
+      lamp,
+    ]);
+    await platform.discoverDevices();
+    expect(applyFetchedState).not.toHaveBeenCalled();
+
+    const fan = makeDevice(2, 'Fan');
+    const fetchStartedAt = Date.now();
+    discoverDevices.mockImplementation(async () => {
+      vi.setSystemTime(fetchStartedAt + 500);
+      return [lamp, fan];
+    });
+    await platform.discoverDevices();
+    expect(applyFetchedState.mock.calls).toEqual([[lamp, fetchStartedAt]]);
+  });
+
+  // Right after an outage the list can be partial, and unregistering an
+  // accessory loses its room and automations.
+  it('refreshes state without adding or removing accessories', async () => {
+    const lamp = makeDevice(1, 'Lamp');
+    const { platform, harness, applyFetchedState, discoverDevices } =
+      makePlatform([lamp, makeDevice(2, 'Fan')]);
+    await platform.discoverDevices();
+    harness.registered.length = 0;
+
+    discoverDevices.mockResolvedValue([lamp, makeDevice(3, 'New')]);
+    expect(await platform.refreshState()).toBe(true);
+    expect(applyFetchedState).toHaveBeenCalledTimes(1);
+    expect(applyFetchedState).toHaveBeenCalledWith(lamp, expect.any(Number));
+    expect(harness.registered).toHaveLength(0);
+    expect(harness.unregistered).toHaveLength(0);
+  });
+
+  it('does not refresh a device removed from HomeKit', async () => {
+    const lamp = makeDevice(1, 'Lamp');
+    const fan = makeDevice(2, 'Fan');
+    const { platform, applyFetchedState, discoverDevices } = makePlatform([
+      lamp,
+      fan,
+    ]);
+    await platform.discoverDevices();
+    discoverDevices.mockResolvedValue([lamp]);
+    await platform.discoverDevices();
+    applyFetchedState.mockClear();
+
+    discoverDevices.mockResolvedValue([fan]);
+    await platform.refreshState();
+    expect(applyFetchedState).not.toHaveBeenCalled();
+  });
+
+  it('reports a refresh that failed or found nothing', async () => {
+    const { platform, discoverDevices } = makePlatform([]);
+    expect(await platform.refreshState()).toBe(false);
+    discoverDevices.mockRejectedValue(new Error('network down'));
+    expect(await platform.refreshState()).toBe(false);
+  });
+
   it('rediscovers devices on an interval', async () => {
     const { platform, discoverDevices } = makePlatform([makeDevice(1, 'Lamp')]);
     await platform.startDeviceDiscovery();
@@ -365,6 +444,17 @@ describe('SmartRentPlatform device discovery', () => {
 
     await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
     expect(discoverDevices).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops discovery and refresh when Homebridge shuts down', async () => {
+    const { platform, harness, discoverDevices, stopRefresh } = makePlatform([
+      makeDevice(1, 'Lamp'),
+    ]);
+    await platform.startDeviceDiscovery();
+    harness.shutdown();
+    expect(stopRefresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(discoverDevices).toHaveBeenCalledTimes(1);
   });
 
   it('stops rediscovery on shutdown', async () => {

@@ -238,6 +238,26 @@ describe('SmartRentApi', () => {
     });
   });
 
+  it.each([
+    ['succeeds', true, () => Promise.resolve({ attributes: [] })],
+    ['fails', false, () => Promise.reject(new Error('Server Error'))],
+  ])('holds fetched state back while a write %s', async (_name, ok, patch) => {
+    const api = new SmartRentApi(platform);
+    const steps: string[] = [];
+    vi.spyOn(api.websocket, 'beginWrite').mockImplementation((id, attrs) => {
+      steps.push(`begin ${id} ${attrs[0].name}`);
+      return succeeded => steps.push(`end ${succeeded}`);
+    });
+    vi.spyOn(api.client, 'patch').mockImplementation(() => {
+      steps.push('patch');
+      return patch();
+    });
+    await api
+      .setState('1', '2', [{ name: 'locked', state: true }])
+      .catch(() => undefined);
+    expect(steps).toEqual(['begin 2 locked', 'patch', `end ${ok}`]);
+  });
+
   describe('getState', () => {
     it('returns only attributes from response', async () => {
       const api = new SmartRentApi(platform);
