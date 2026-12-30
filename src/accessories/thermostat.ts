@@ -350,14 +350,17 @@ export class ThermostatAccessory {
   }
 
   /** Same setpoint per mode as toTargetTemperatureCharacteristic. */
-  private pushTargetTemperature() {
+  private targetsCoolingSetpoint() {
     const { OFF, COOL } =
       this.platform.api.hap.Characteristic.TargetHeatingCoolingState;
     const mode = this.state.heating_cooling_state.target;
-    const setpoint =
-      mode === OFF || mode === COOL
-        ? this.state.cooling_threshold_temperature.current
-        : this.state.heating_threshold_temperature.current;
+    return mode === OFF || mode === COOL;
+  }
+
+  private pushTargetTemperature() {
+    const setpoint = this.targetsCoolingSetpoint()
+      ? this.state.cooling_threshold_temperature.current
+      : this.state.heating_threshold_temperature.current;
     this.state.target_temperature.current = setpoint;
     this.thermostatService.updateCharacteristic(
       this.platform.api.hap.Characteristic.TargetTemperature,
@@ -709,7 +712,12 @@ export class ThermostatAccessory {
         thermostatAttributes,
         'mode'
       ) as ThermostatMode;
-      const mode = deviceMode === 'cool' ? 'cooling' : 'heating';
+      // a scene may be turning the heat on while the device still reports off
+      const mode =
+        deviceMode === 'cool' ||
+        (deviceMode === 'off' && this.targetsCoolingSetpoint())
+          ? 'cooling'
+          : 'heating';
 
       this.platform.log.info(
         `Setting "${deviceName}" ${mode} temperature to ${numValue.toFixed(1)}°C (${fahrenheit}°F)`

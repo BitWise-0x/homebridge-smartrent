@@ -38,7 +38,9 @@ const Service = {
 function createCharacteristicStub() {
   const stub = {
     onGet: vi.fn(() => stub),
-    onSet: vi.fn(() => stub),
+    onSet: vi.fn<(handler: (value: number) => Promise<void>) => unknown>(
+      () => stub
+    ),
     setProps: vi.fn(() => stub),
     updateValue: vi.fn(() => stub),
   };
@@ -48,7 +50,9 @@ function createCharacteristicStub() {
 function createServiceStub() {
   const stub = {
     setCharacteristic: vi.fn(() => stub),
-    getCharacteristic: vi.fn(() => createCharacteristicStub()),
+    getCharacteristic: vi.fn<
+      (name: unknown) => ReturnType<typeof createCharacteristicStub>
+    >(() => createCharacteristicStub()),
     updateCharacteristic: vi.fn(() => stub),
     addOptionalCharacteristic: vi.fn(() => stub),
   };
@@ -233,7 +237,13 @@ describe('ThermostatAccessory remote changes', () => {
       harness.platform,
       harness.accessory
     );
-    return { ...harness, thermostat };
+    const { getCharacteristic } = harness.thermostatService;
+    const index = getCharacteristic.mock.calls.findIndex(
+      ([name]) => name === Characteristic.TargetTemperature
+    );
+    const { onSet } = getCharacteristic.mock.results[index].value;
+    const setTargetTemperature = onSet.mock.calls[0][0];
+    return { ...harness, thermostat, setTargetTemperature };
   }
 
   it.each([
@@ -266,6 +276,40 @@ describe('ThermostatAccessory remote changes', () => {
     expect(thermostatService.updateCharacteristic).toHaveBeenCalledWith(
       Characteristic.TargetTemperature,
       21.1
+    );
+  });
+
+  it.each([
+    ['cool', 'cooling_setpoint'],
+    ['off', 'cooling_setpoint'],
+    ['heat', 'heating_setpoint'],
+    ['auto', 'heating_setpoint'],
+  ])('in %s mode a new target writes the %s', async (mode, setpoint) => {
+    const { platform, setTargetTemperature } = setup(withStates({ mode }));
+    await setTargetTemperature(22);
+    expect(platform.smartRentApi.setState).toHaveBeenCalledWith(
+      '675084',
+      '3636398',
+      [{ name: setpoint, state: '72' }]
+    );
+  });
+
+  // A scene can turn the heat on and set the temperature in one request,
+  // while the thermostat still reports off.
+  it('writes the heating setpoint when a scene turns the heat on', async () => {
+    const { platform, thermostat, setTargetTemperature } = setup(
+      withStates({ mode: 'off' })
+    );
+    await Promise.all([
+      setTargetTemperature(22),
+      thermostat.handleTargetHeatingCoolingStateSet(
+        TargetHeatingCoolingState.HEAT
+      ),
+    ]);
+    expect(platform.smartRentApi.setState).toHaveBeenCalledWith(
+      '675084',
+      '3636398',
+      [{ name: 'heating_setpoint', state: '72' }]
     );
   });
 
