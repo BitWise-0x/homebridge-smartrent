@@ -603,12 +603,41 @@ describe('SmartRentWebsocketClient', () => {
       internals._stopHeartbeat();
     });
 
+    it('leaves a device to the reconnect while the socket is closed', async () => {
+      vi.useFakeTimers();
+      const wsClient = new SmartRentWebsocketClient(platform);
+      const internals = wsClient as unknown as {
+        wsClient: Promise<unknown>;
+        _handleWsOpen: (ws: unknown) => void;
+        _stopHeartbeat: () => void;
+      };
+      try {
+        const closed = { readyState: 3, send: vi.fn() };
+        internals.wsClient = Promise.resolve(closed);
+        await wsClient.subscribeDevice(123);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(platform.log.warn).not.toHaveBeenCalled();
+        expect(closed.send).not.toHaveBeenCalled();
+
+        const reopened = { readyState: 1, send: vi.fn() };
+        internals.wsClient = Promise.resolve(reopened);
+        internals._handleWsOpen(reopened);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(reopened.send).toHaveBeenCalledTimes(1);
+      } finally {
+        internals._stopHeartbeat();
+        vi.useRealTimers();
+      }
+    });
+
     it('retries on failure up to 5 times then gives up', async () => {
       vi.useFakeTimers();
       const wsClient = new SmartRentWebsocketClient(platform);
       const mockWs = {
-        readyState: 0, // Not OPEN
-        send: vi.fn(),
+        readyState: 1, // WebSocket.OPEN
+        send: vi.fn(() => {
+          throw new Error('send failed');
+        }),
       };
       (wsClient as unknown as Record<string, unknown>).wsClient =
         Promise.resolve(mockWs);

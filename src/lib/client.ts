@@ -630,7 +630,11 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
         return;
       }
       if (wsClient.readyState !== WebSocket.OPEN) {
-        throw new Error('WebSocket not ready');
+        // the reconnect joins every known device once the socket opens
+        this.log.debug(
+          `WebSocket closed, device ${deviceId} joins on reconnect`
+        );
+        return;
       }
       joined = this._joined.get(wsClient) ?? new Set<number>();
       this._joined.set(wsClient, joined);
