@@ -116,7 +116,7 @@ Requires Node.js 22.10.0+, 24.0.0+, or 26.0.0+ and Homebridge 1.8.0+ or 2.0.0+.
 3. Enter your SmartRent email and password in the settings panel, and optionally your unit name. Save and restart Homebridge.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/BitWise-0x/homebridge-smartrent/main/homebridge-ui/public/screenshot1.png?v=4" width="400" alt="Plugin settings screenshot" />
+  <img src="https://raw.githubusercontent.com/BitWise-0x/homebridge-smartrent/main/homebridge-ui/public/screenshot1.png?v=5" width="400" alt="Plugin settings screenshot" />
 </p>
 
 ### Manual
