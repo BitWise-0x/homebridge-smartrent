@@ -11,7 +11,7 @@ import {
   WS_VERSION,
 } from './request.js';
 import { SmartRentAuthClient } from './auth.js';
-import { formatError } from './utils.js';
+import { formatError, isStaleUnlock } from './utils.js';
 import { SmartRentPlatform } from '../platform.js';
 import { DeviceAttribute, DeviceDataUnion } from '../devices/index.js';
 import WebSocket from 'ws';
@@ -563,6 +563,12 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
     }
     for (const { name, state } of device.attributes) {
       if (state == null || state === '' || name === 'notifications') {
+        continue;
+      }
+      if (name === 'locked' && isStaleUnlock(device.attributes)) {
+        this.log.debug(
+          `Ignoring old unlocked state of "${device.name}", it has locked since`
+        );
         continue;
       }
       const key = `${device.id}:${name}`;

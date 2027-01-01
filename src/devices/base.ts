@@ -5,6 +5,7 @@ type BatteryData<BatteryPowered extends boolean> = BatteryPowered extends true
 export type DeviceAttribute = {
   name: string;
   state: number | boolean | string | null;
+  last_read_at?: string;
 };
 
 export type DeviceData<

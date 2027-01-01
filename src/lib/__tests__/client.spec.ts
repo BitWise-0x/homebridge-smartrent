@@ -722,6 +722,36 @@ describe('SmartRentWebsocketClient', () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['older than the lock confirmation', '22:52:55', 'LOCK_VIA_RF', 0],
+      ['newer than the lock confirmation', '22:56:00', 'LOCK_VIA_RF', 1],
+      ['as old as the lock confirmation', '22:54:58', 'LOCK_VIA_RF', 1],
+      ['older than an unlock', '22:52:55', 'UNLOCK_VIA_RF', 1],
+      ['older than a jam', '22:52:55', 'LOCK_JAMMED', 1],
+      ['without a time', undefined, 'LOCK_VIA_RF', 1],
+    ])('with an unlocked state %s', async (_name, time, message, calls) => {
+      const { wsClient, handler } = await setup();
+      wsClient.applyFetchedState(
+        {
+          id: 7,
+          attributes: [
+            {
+              name: 'notifications',
+              state: message,
+              last_read_at: '2027-01-01T22:54:58Z',
+            },
+            {
+              name: 'locked',
+              state: 'false',
+              last_read_at: time && `2027-01-01T${time}Z`,
+            },
+          ],
+        } as unknown as DeviceDataUnion,
+        Date.now()
+      );
+      expect(handler).toHaveBeenCalledTimes(calls);
+    });
+
     it('ignores a device no accessory listens to', () => {
       const wsClient = new SmartRentWebsocketClient(platform);
       expect(() =>
