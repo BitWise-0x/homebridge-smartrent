@@ -8,6 +8,21 @@ export function findStateByName(
   return objects.find(obj => obj.name === name)?.state ?? null;
 }
 
+/**
+ * Whether `locked` is false but older than the lock's last confirmation that
+ * it locked. SmartRent can miss the state report and keep the old value.
+ */
+export function isStaleUnlock(attributes: DeviceAttribute[]): boolean {
+  const locked = attributes.find(attr => attr.name === 'locked');
+  const message = attributes.find(attr => attr.name === 'notifications');
+  return (
+    String(locked?.state) === 'false' &&
+    String(message?.state).startsWith('LOCK_VIA_') &&
+    Date.parse(message?.last_read_at ?? '') >
+      Date.parse(locked?.last_read_at ?? '')
+  );
+}
+
 export function formatAttributes(attributes: DeviceAttribute[]): string {
   return attributes.map(attr => `${attr.name}=${attr.state}`).join(', ');
 }

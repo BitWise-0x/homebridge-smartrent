@@ -3,7 +3,8 @@ import { LockAccessory } from '../lock.js';
 import type { SmartRentPlatform } from '../../platform.js';
 import type { SmartRentPlatformConfig } from '../../lib/config.js';
 import type { SmartRentAccessory } from '../index.js';
-import type { WSEvent } from '../../lib/client.js';
+import { SmartRentWebsocketClient, type WSEvent } from '../../lib/client.js';
+import type { DeviceDataUnion } from '../../devices/index.js';
 
 /**
  * Auto-lock runs against the real LockAccessory with a stubbed Homebridge API.
@@ -289,6 +290,48 @@ describe('LockAccessory auto-lock', () => {
       await report(lock, 'true');
     }
     expect(setState).toHaveBeenCalledTimes(6);
+  });
+
+  // SmartRent can keep `locked` at false after the lock confirmed a command.
+  it('keeps a relocked door locked when a poll returns the old state', async () => {
+    const { lock, platform, setState } = createLock({
+      enableAutoLock: true,
+      autoLockDelayInMinutes: 2,
+    });
+    Object.assign(platform.api, { user: { storagePath: () => '/tmp/hb' } });
+    const websocket = new SmartRentWebsocketClient(platform);
+    websocket.event = { 1: (event: WSEvent) => lock.handleLockEvent(event) };
+
+    await report(lock, 'false');
+    await vi.advanceTimersByTimeAsync(2 * MINUTE_MS);
+    expect(setState).toHaveBeenCalledTimes(1);
+
+    for (let i = 0; i < 2; i++) {
+      await vi.advanceTimersByTimeAsync(15 * MINUTE_MS);
+      websocket.applyFetchedState(
+        {
+          id: 1,
+          attributes: [
+            {
+              name: 'notifications',
+              state: 'LOCK_VIA_RF',
+              last_read_at: '2027-01-01T22:54:58Z',
+            },
+            {
+              name: 'locked',
+              state: 'false',
+              last_read_at: '2027-01-01T22:52:55Z',
+            },
+          ],
+        } as unknown as DeviceDataUnion,
+        Date.now()
+      );
+      expect(await lock.handleLockCurrentStateGet()).toBe(
+        LockTargetState.SECURED
+      );
+    }
+    await vi.advanceTimersByTimeAsync(15 * MINUTE_MS);
+    expect(setState).toHaveBeenCalledTimes(1);
   });
 
   function deferred() {
