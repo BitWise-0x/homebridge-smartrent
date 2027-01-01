@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.0.20](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.19...v3.0.20) (2027-01-01)
+
+### Bug Fixes
+
+* **lock:** ignore a polled unlocked state older than the last lock confirmation ([f2740be](https://github.com/BitWise-0x/homebridge-smartrent/commit/f2740be13093cf1da1a42774ec89401c496fe8c5))
+
 ## [3.0.20-beta.1](https://github.com/BitWise-0x/homebridge-smartrent/compare/v3.0.19...v3.0.20-beta.1) (2027-01-01)
 
 ### Bug Fixes
