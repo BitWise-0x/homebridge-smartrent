@@ -399,6 +399,8 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
   // write, and the writes in progress.
   private readonly _settledAt = new Map<string, number>();
   private readonly _writing = new Map<string, number>();
+  // Locks whose fetched unlocked state is being ignored as old.
+  private readonly _staleUnlocks = new Set<string>();
 
   constructor(readonly platform: SmartRentPlatform) {
     super(platform);
@@ -565,10 +567,7 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
       if (state == null || state === '' || name === 'notifications') {
         continue;
       }
-      if (name === 'locked' && isStaleUnlock(device.attributes)) {
-        this.log.debug(
-          `Ignoring old unlocked state of "${device.name}", it has locked since`
-        );
+      if (name === 'locked' && this._skipStaleUnlock(device)) {
         continue;
       }
       const key = `${device.id}:${name}`;
@@ -581,6 +580,22 @@ export class SmartRentWebsocketClient extends SmartRentApiClient {
       }
       handler({ name, last_read_state: String(state) } as WSEvent);
     }
+  }
+
+  /** Whether the lock's unlocked state is old. Logs it once per occurrence. */
+  private _skipStaleUnlock(device: DeviceDataUnion): boolean {
+    const id = String(device.id);
+    if (!isStaleUnlock(device.attributes)) {
+      this._staleUnlocks.delete(id);
+      return false;
+    }
+    if (!this._staleUnlocks.has(id)) {
+      this._staleUnlocks.add(id);
+      this.log.info(
+        `Ignoring old unlocked state of "${device.name}", it has locked since`
+      );
+    }
+    return true;
   }
 
   private _startHeartbeat(ws: WebSocket) {
