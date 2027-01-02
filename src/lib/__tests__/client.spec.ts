@@ -666,6 +666,25 @@ describe('SmartRentWebsocketClient', () => {
   });
 
   describe('state fetched over REST', () => {
+    function unlocked(time: string | undefined, message = 'LOCK_VIA_RF') {
+      return {
+        id: 7,
+        name: 'Front Door',
+        attributes: [
+          {
+            name: 'notifications',
+            state: message,
+            last_read_at: '2027-01-01T22:54:58Z',
+          },
+          {
+            name: 'locked',
+            state: 'false',
+            last_read_at: time && `2027-01-01T${time}Z`,
+          },
+        ],
+      } as unknown as DeviceDataUnion;
+    }
+
     function lock(locked: string | null | undefined) {
       return {
         id: 7,
@@ -731,25 +750,25 @@ describe('SmartRentWebsocketClient', () => {
       ['without a time', undefined, 'LOCK_VIA_RF', 1],
     ])('with an unlocked state %s', async (_name, time, message, calls) => {
       const { wsClient, handler } = await setup();
-      wsClient.applyFetchedState(
-        {
-          id: 7,
-          attributes: [
-            {
-              name: 'notifications',
-              state: message,
-              last_read_at: '2027-01-01T22:54:58Z',
-            },
-            {
-              name: 'locked',
-              state: 'false',
-              last_read_at: time && `2027-01-01T${time}Z`,
-            },
-          ],
-        } as unknown as DeviceDataUnion,
-        Date.now()
-      );
+      wsClient.applyFetchedState(unlocked(time, message), Date.now());
       expect(handler).toHaveBeenCalledTimes(calls);
+    });
+
+    it('logs an old unlocked state once, until the lock reports a newer one', async () => {
+      const { wsClient } = await setup();
+      const info = vi.mocked(platform.log.info);
+      const logged = () =>
+        info.mock.calls.filter(([message]) =>
+          String(message).startsWith('Ignoring old unlocked state')
+        ).length;
+      const before = logged();
+      for (let i = 0; i < 3; i++) {
+        wsClient.applyFetchedState(unlocked('22:52:55'), Date.now());
+      }
+      expect(logged() - before).toBe(1);
+      wsClient.applyFetchedState(unlocked('22:56:00'), Date.now());
+      wsClient.applyFetchedState(unlocked('22:52:55'), Date.now());
+      expect(logged() - before).toBe(2);
     });
 
     it('ignores a device no accessory listens to', () => {

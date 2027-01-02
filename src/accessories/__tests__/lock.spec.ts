@@ -176,14 +176,26 @@ describe('LockAccessory auto-lock', () => {
     return stub;
   }
 
+  // What SmartRent keeps returning when it missed the lock's state report.
+  const STALE_UNLOCK = [
+    {
+      name: 'notifications',
+      state: 'LOCK_VIA_RF',
+      last_read_at: '2027-01-01T22:54:58Z',
+    },
+    { name: 'locked', state: 'false', last_read_at: '2027-01-01T22:52:55Z' },
+  ];
+
   function createLock(
     config: Partial<SmartRentPlatformConfig>,
-    locked: string | null = 'true'
+    locked: string | null = 'true',
+    attributes: object[] = [{ name: 'locked', state: locked }]
   ) {
     const setState = vi.fn(async (): Promise<unknown[]> => []);
     const warn = vi.fn();
+    const info = vi.fn();
     const platform = {
-      log: { info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() },
+      log: { info, warn, error: vi.fn(), debug: vi.fn() },
       config,
       api: {
         hap: {
@@ -204,7 +216,7 @@ describe('LockAccessory auto-lock', () => {
           online: true,
           battery_level: 90,
           room: { hub_id: 2 },
-          attributes: [{ name: 'locked', state: locked }],
+          attributes,
         },
       },
       getService: vi.fn(() => createServiceStub()),
@@ -212,7 +224,7 @@ describe('LockAccessory auto-lock', () => {
 
     platform.accessories = [accessory];
     const lock = new LockAccessory(platform, accessory);
-    return { lock, platform, setState, warn };
+    return { lock, platform, setState, warn, info };
   }
 
   async function unlock(config: Partial<SmartRentPlatformConfig>) {
@@ -250,6 +262,38 @@ describe('LockAccessory auto-lock', () => {
     const { setState } = createLock({ enableAutoLock: true });
     await vi.advanceTimersByTimeAsync(60 * MINUTE_MS);
     expect(setState).not.toHaveBeenCalled();
+  });
+
+  it('leaves a door alone when Homebridge starts on an old unlocked state', async () => {
+    const { lock, setState, info } = createLock(
+      { enableAutoLock: true, autoLockDelayInMinutes: 2 },
+      'false',
+      STALE_UNLOCK
+    );
+    expect(await lock.handleLockCurrentStateGet()).toBe(
+      LockTargetState.SECURED
+    );
+    await vi.advanceTimersByTimeAsync(60 * MINUTE_MS);
+    expect(setState).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith(
+      'Ignoring old unlocked state of "Front Door", it has locked since'
+    );
+  });
+
+  it('relocks at start when the unlocked state is newer than the lock confirmation', async () => {
+    const { setState, info } = createLock(
+      { enableAutoLock: true, autoLockDelayInMinutes: 2 },
+      'false',
+      [
+        STALE_UNLOCK[0],
+        { ...STALE_UNLOCK[1], last_read_at: '2027-01-01T22:56:00Z' },
+      ]
+    );
+    await vi.advanceTimersByTimeAsync(2 * MINUTE_MS);
+    expect(setState).toHaveBeenCalledTimes(1);
+    expect(info).not.toHaveBeenCalledWith(
+      expect.stringContaining('Ignoring old unlocked state')
+    );
   });
 
   it.each([null, ''])(
@@ -309,21 +353,7 @@ describe('LockAccessory auto-lock', () => {
     for (let i = 0; i < 2; i++) {
       await vi.advanceTimersByTimeAsync(15 * MINUTE_MS);
       websocket.applyFetchedState(
-        {
-          id: 1,
-          attributes: [
-            {
-              name: 'notifications',
-              state: 'LOCK_VIA_RF',
-              last_read_at: '2027-01-01T22:54:58Z',
-            },
-            {
-              name: 'locked',
-              state: 'false',
-              last_read_at: '2027-01-01T22:52:55Z',
-            },
-          ],
-        } as unknown as DeviceDataUnion,
+        { id: 1, attributes: STALE_UNLOCK } as unknown as DeviceDataUnion,
         Date.now()
       );
       expect(await lock.handleLockCurrentStateGet()).toBe(

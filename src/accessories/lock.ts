@@ -3,7 +3,7 @@ import { SmartRentPlatform } from '../platform.js';
 import type { SmartRentAccessory } from './index.js';
 import { LockData } from '../devices/lock.js';
 import { WSEvent } from '../lib/client.js';
-import { findStateByName, formatError } from '../lib/utils.js';
+import { findStateByName, formatError, isStaleUnlock } from '../lib/utils.js';
 
 /** Auto-lock commands sent before giving up on a lock that stays unlocked. */
 const MAX_RELOCKS = 3;
@@ -42,7 +42,14 @@ export class LockAccessory {
 
     // Populate initial lock state from discovery data
     const initialLocked = findStateByName(device.attributes, 'locked');
-    const isLocked = initialLocked === 'true' || initialLocked === true;
+    const staleUnlock = isStaleUnlock(device.attributes);
+    if (staleUnlock) {
+      this.platform.log.info(
+        `Ignoring old unlocked state of "${device.name}", it has locked since`
+      );
+    }
+    const isLocked =
+      staleUnlock || initialLocked === 'true' || initialLocked === true;
     const initialValue = isLocked
       ? this.platform.api.hap.Characteristic.LockTargetState.SECURED
       : this.platform.api.hap.Characteristic.LockTargetState.UNSECURED;
@@ -115,7 +122,7 @@ export class LockAccessory {
       this.handleLockEvent.bind(this);
 
     // a restart drops the timer of a door left unlocked
-    if (initialLocked === 'false' || initialLocked === false) {
+    if (!isLocked && (initialLocked === 'false' || initialLocked === false)) {
       this.scheduleAutoLock(initialValue);
     }
   }
